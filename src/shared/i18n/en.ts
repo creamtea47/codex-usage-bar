@@ -135,6 +135,8 @@ export const en = {
         autostart: 'Launch at startup',
         description:
           'This controls only the current CodexUsageBar; legacy startup entries are not removed automatically.',
+        silentStartup: 'Silent startup',
+        silentStartupDescription: 'Start in the background. Open the main window from the tray.',
         minimizeToTrayOnClose: 'Minimize to tray on close',
         minimizeToTrayOnCloseDescription:
           'When enabled, closing the main window hides it in the system tray. Disable this option to exit the app instead.',

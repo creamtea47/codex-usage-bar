@@ -130,6 +130,8 @@ export const zhCN = {
         subtitle: '配置登录启动与关闭主窗口时的行为。',
         autostart: '开机启动',
         description: '此设置仅控制新版 CodexUsageBar；旧版自启项不会被自动删除。',
+        silentStartup: '静默启动',
+        silentStartupDescription: '启动时在后台运行，可从托盘打开主窗口。',
         minimizeToTrayOnClose: '关闭时最小化到托盘',
         minimizeToTrayOnCloseDescription:
           '开启后点击主窗口关闭按钮会隐藏到系统托盘；关闭此项后将直接退出应用。',

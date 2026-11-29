@@ -608,7 +608,7 @@ dependencies = [
 
 [[package]]
 name = "codex_usage_bar"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",

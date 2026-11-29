@@ -112,6 +112,8 @@ pub struct Settings {
     pub lightweight_minutes: u32,
     pub always_on_top: bool,
     pub lock_position: bool,
+    #[serde(default)]
+    pub silent_startup: bool,
     /// 默认拦截主窗口关闭并隐藏到托盘；旧设置缺少字段时也保持该安全默认。
     #[serde(default = "default_minimize_to_tray_on_close")]
     pub minimize_to_tray_on_close: bool,
@@ -154,6 +156,7 @@ impl Default for Settings {
             lightweight_minutes: default_lightweight_minutes(),
             always_on_top: false,
             lock_position: false,
+            silent_startup: false,
             minimize_to_tray_on_close: true,
             refresh_interval_seconds: 60,
             theme: Theme::System,

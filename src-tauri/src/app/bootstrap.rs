@@ -101,15 +101,19 @@ pub fn run() {
                 .set_title(settings_window_title(stored_settings.preferences.language));
             restore_main_window(&main_window, &stored_settings, &state);
             restore_settings_window(&settings_window, &stored_settings);
+            let hub = AccountHub::new(state.clone()).map_err(io::Error::other)?;
+            app.manage(hub.clone());
             tray::create(
                 app.handle(),
                 resolved_language(stored_settings.preferences.language),
             )?;
             // 静态窗口在配置中默认隐藏；显式隐藏保证升级时不会与主卡同时出现。
             let _ = settings_window.hide();
-            main_window.show()?;
-            let hub = AccountHub::new(state.clone()).map_err(io::Error::other)?;
-            app.manage(hub.clone());
+            if stored_settings.preferences.silent_startup {
+                tray::hide_main_window(app.handle());
+            } else {
+                main_window.show()?;
+            }
             app.manage(crate::infra::login::BrowserLogin::default());
             app.manage(network::Connectivity::default());
             #[cfg(target_os = "macos")]

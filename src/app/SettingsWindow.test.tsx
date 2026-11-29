@@ -483,6 +483,14 @@ describe('SettingsWindow', () => {
     expect(((await screen.findByRole('switch', { name: '开机启动' })) as HTMLInputElement).disabled).toBe(
       true,
     );
+    const silentStartup = screen.getByRole('switch', { name: '静默启动' }) as HTMLInputElement;
+    expect(silentStartup.checked).toBe(false);
+    fireEvent.click(silentStartup);
+    await waitFor(() =>
+      expect(bridgeMocks.saveSettings).toHaveBeenCalledWith({
+        ...zhSettings, alwaysOnTop: true, silentStartup: true,
+      }),
+    );
   });
 
   it('serializes rapid full-settings writes and merges each change into the latest confirmed snapshot', async () => {

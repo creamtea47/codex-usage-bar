@@ -45,6 +45,7 @@ pub(crate) fn emit_dashboard(app: &AppHandle, snapshot: DashboardSnapshot) {
     {
         return;
     }
+    crate::app::tray::update_dashboard(app, &snapshot);
     // 即便设置窗口拥有通用事件监听能力，也不能收到主卡专属的账号摘要和额度快照。
     if app
         .emit_to(MAIN_WINDOW_LABEL, "dashboard-updated", snapshot)

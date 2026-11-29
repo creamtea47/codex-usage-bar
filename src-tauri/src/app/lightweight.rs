@@ -1,5 +1,4 @@
 use crate::app::account_hub::AccountHub;
-use crate::app::state::resolved_language;
 use crate::app::windows::restore_main_window;
 use crate::app::windows::restore_settings_window;
 use crate::app::windows::settings_window_title;
@@ -89,8 +88,7 @@ pub(crate) fn summary(app: &AppHandle, language: Language) -> Option<String> {
 }
 
 pub(crate) fn refresh_tray(app: &AppHandle) {
-    let lang = app.state::<Arc<AppState>>().current_settings().language;
-    crate::app::tray::update_menu(app, resolved_language(lang));
+    crate::app::tray::update_menu(app);
 }
 
 pub(crate) fn on_open(app: &AppHandle) {

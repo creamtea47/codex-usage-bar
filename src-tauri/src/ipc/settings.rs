@@ -1,6 +1,5 @@
 use crate::app::account_hub::AccountHub;
 use crate::app::state::normalize_general_settings;
-use crate::app::state::resolved_language;
 use crate::app::state::AppState;
 use crate::app::tray;
 use crate::app::windows::settings_window_title;
@@ -83,7 +82,7 @@ pub(crate) async fn save_settings(
     if let Some(settings_window) = app.get_webview_window(SETTINGS_WINDOW_LABEL) {
         let _ = settings_window.set_title(settings_window_title(stored.language));
     }
-    tray::update_menu(&app, resolved_language(stored.language));
+    tray::update_menu(&app);
     if let Some(hub) = app.try_state::<Arc<AccountHub>>() {
         for child in hub.all() {
             if should_reset_notification_baseline {

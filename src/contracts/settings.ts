@@ -8,6 +8,7 @@ export interface Settings {
   alwaysOnTop: boolean;
   lockPosition: boolean;
   /** 默认拦截主窗口关闭并隐藏到系统托盘。 */
+  silentStartup: boolean;
   minimizeToTrayOnClose: boolean;
   refreshIntervalSeconds: number;
   theme: Theme;

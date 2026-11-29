@@ -1,5 +1,11 @@
+mod summary;
+
+use crate::app::account_hub::AccountHub;
+use crate::app::state::{resolved_language, AppState};
 use crate::domain::settings::Language;
+use crate::domain::usage::DashboardSnapshot;
 use crate::infra::desktop::sync_platform_visibility;
+use std::sync::{Arc, Mutex};
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -35,6 +41,9 @@ impl TrayTexts {
     }
 }
 
+#[derive(Default)]
+struct TraySnapshot(Mutex<Option<DashboardSnapshot>>);
+
 fn create_menu(app: &AppHandle, language: Language) -> tauri::Result<Menu<tauri::Wry>> {
     let texts = TrayTexts::from_language(language);
     let show_main = MenuItem::with_id(app, SHOW_MAIN_ID, texts.show_main, true, None::<&str>)?;
@@ -47,7 +56,30 @@ fn create_menu(app: &AppHandle, language: Language) -> tauri::Result<Menu<tauri:
     )?;
     let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, QUIT_ID, texts.quit, true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show_main, &open_settings])?;
+    let menu = Menu::new(app)?;
+    let selected = app.state::<Arc<AccountHub>>().store.selected_id();
+    let rows = summary::rows(
+        app.state::<TraySnapshot>()
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref(),
+        selected.as_deref(),
+        language,
+        chrono::Local::now(),
+    );
+    for (index, row) in rows.into_iter().enumerate() {
+        menu.append(&MenuItem::with_id(
+            app,
+            format!("quota-{index}"),
+            row.replace('&', "&&"),
+            false,
+            None::<&str>,
+        )?)?;
+    }
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&show_main)?;
+    menu.append(&open_settings)?;
     if let Some(text) = crate::app::lightweight::summary(app, language) {
         menu.append(&MenuItem::with_id(
             app,
@@ -77,6 +109,7 @@ fn should_show_main_window(event: &TrayIconEvent) -> bool {
 
 /// 创建始终可用的托盘入口。显式“退出”是隐藏主窗口后关闭后台进程的唯一菜单动作。
 pub fn create(app: &AppHandle, language: Language) -> tauri::Result<()> {
+    app.manage(TraySnapshot::default());
     let menu = create_menu(app, language)?;
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip("CodexUsageBar")
@@ -105,7 +138,29 @@ pub fn create(app: &AppHandle, language: Language) -> tauri::Result<()> {
     Ok(())
 }
 
-pub fn update_menu(app: &AppHandle, language: Language) {
+pub(crate) fn update_dashboard(app: &AppHandle, snapshot: &DashboardSnapshot) {
+    let cache = app.state::<TraySnapshot>();
+    let mut current = cache.0.lock().unwrap_or_else(|e| e.into_inner());
+    if app.state::<Arc<AccountHub>>().store.selected_id() != snapshot.account_id {
+        return;
+    }
+    *current = Some(snapshot.clone());
+    drop(current);
+    update_menu(app);
+}
+
+pub fn update_menu(app: &AppHandle) {
+    let handle = app.clone();
+    if app
+        .run_on_main_thread(move || rebuild_menu(&handle))
+        .is_err()
+    {
+        log::warn!("无法安排托盘菜单更新。");
+    }
+}
+
+fn rebuild_menu(app: &AppHandle) {
+    let language = resolved_language(app.state::<Arc<AppState>>().current_settings().language);
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return;
     };

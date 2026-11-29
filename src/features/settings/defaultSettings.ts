@@ -4,6 +4,7 @@ export const defaultSettings: Settings = {
   lightweightMinutes: 10,
   alwaysOnTop: false,
   lockPosition: false,
+  silentStartup: false,
   minimizeToTrayOnClose: true,
   refreshIntervalSeconds: 60,
   theme: 'system',

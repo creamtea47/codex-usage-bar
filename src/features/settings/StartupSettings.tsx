@@ -54,6 +54,20 @@ export function StartupSettings({
           <FormControlLabel
             control={
               <Switch
+                checked={settings.silentStartup}
+                disabled={settingsControlsDisabled}
+                onChange={(event) => void updateSettings({ silentStartup: event.target.checked })}
+              />
+            }
+            label={t('settings.startup.silentStartup')}
+          />
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', pl: 4 }}>
+            {t('settings.startup.silentStartupDescription')}
+          </Typography>
+          <Divider sx={{ my: 1 }} />
+          <FormControlLabel
+            control={
+              <Switch
                 checked={settings.minimizeToTrayOnClose}
                 disabled={settingsControlsDisabled}
                 onChange={(event) => void updateSettings({ minimizeToTrayOnClose: event.target.checked })}
