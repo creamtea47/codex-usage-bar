@@ -253,12 +253,18 @@ pub(crate) fn emit_accounts_changed(app: &AppHandle) {
 
 pub(crate) async fn publish_selection(app: &AppHandle, hub: &AccountHub) -> Result<(), String> {
     let state = hub.resolve(None)?;
-    let snapshot = state.current_snapshot().await;
+    let snapshot = if state.account.is_some() {
+        state.current_snapshot().await
+    } else {
+        DashboardSnapshot::signed_out()
+    };
     state.apply_auto_main_height(app, &snapshot);
     emit_accounts_changed(app);
     emit_dashboard(app, snapshot);
     emit_usage_history_updated(app, state.account.as_ref().map(|a| a.id.clone()));
-    emit_quota_auto_continue_status(app, &state);
+    if state.account.is_some() {
+        emit_quota_auto_continue_status(app, &state);
+    }
     Ok(())
 }
 

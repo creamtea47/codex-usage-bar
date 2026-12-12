@@ -18,16 +18,17 @@ pub(crate) async fn open_settings_window(
     app: AppHandle,
 ) -> Result<(), String> {
     require_window_label(&window, MAIN_WINDOW_LABEL)?;
-    if section.as_deref().is_some_and(|value| value != "about") {
+    if !matches!(section.as_deref(), None | Some("about" | "accounts")) {
         return Err("无法打开指定的设置页面。".to_owned());
     }
     lightweight::show(&app, SETTINGS_WINDOW_LABEL, section.as_deref()).await?;
-    if section.as_deref() == Some("about")
-        && app
-            .emit_to(SETTINGS_WINDOW_LABEL, "settings-navigate", "about")
+    if let Some(section) = section {
+        if app
+            .emit_to(SETTINGS_WINDOW_LABEL, "settings-navigate", section)
             .is_err()
-    {
-        log::warn!("无法导航到更新设置页面。");
+        {
+            log::warn!("无法导航到设置页面。");
+        }
     }
     log::info!("已打开设置窗口。");
     Ok(())

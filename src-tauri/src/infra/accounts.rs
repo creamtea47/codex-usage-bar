@@ -351,12 +351,12 @@ impl AccountStore {
         } else {
             None
         };
-        save_doc(&auth_path, &doc)?;
+        save_doc(&auth_path, doc)?;
         let mut next = locked(&self.registry).clone();
         if !next.accounts.iter().any(|v| v.id == id) {
             next.accounts.push(AccountConfig {
                 id: id.clone(),
-                label: display_label(&doc, &id),
+                label: display_label(doc, &id),
                 enabled: true,
                 auto_continue: false,
                 model: None,

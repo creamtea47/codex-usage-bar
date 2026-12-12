@@ -572,3 +572,96 @@ fn disabled_policy_always_requires_a_fresh_baseline_when_reenabled() {
     assert_eq!(evaluate(&mut tracker, &current, 200, 0, &disabled), None);
     assert_eq!(evaluate(&mut tracker, &current, 300, 0, &enabled), None);
 }
+
+#[test]
+fn five_hour_window_rearms_low_quota_only_after_the_confirmed_boundary() {
+    let mut tracker = NotificationTracker::new();
+    let mut current = [NotificationWindow {
+        window_seconds: 18_000,
+        reset_at_unix_seconds: Some(18_000),
+        ..window("primary", 21)
+    }];
+    for (observed_at, reset_at, remaining, alert) in [
+        (100, 18_000, 21, false),
+        (200, 18_000, 20, true),
+        (300, 18_000, 22, false),
+        (400, 36_000, 20, false),
+        (18_000, 18_000, 19, false),
+        (18_010, 36_000, 100, false),
+        (20_000, 36_000, 20, true),
+        (20_010, 36_000, 19, false),
+        (36_010, 54_000, 18, true),
+    ] {
+        current[0].reset_at_unix_seconds = Some(reset_at);
+        current[0].remaining_percent = remaining;
+        let batch = evaluate(&mut tracker, &current, observed_at, 0, &policy());
+        assert_eq!(batch.is_some(), alert, "at {observed_at}");
+        if let Some(batch) = batch {
+            assert_eq!(
+                batch.items[0].reasons,
+                vec![NotificationReason::LowRemaining {
+                    remaining_percent: remaining
+                }]
+            );
+        }
+    }
+}
+
+#[test]
+fn changing_one_threshold_preserves_the_other_rules_live_crossing() {
+    for change_low in [true, false] {
+        let mut tracker = NotificationTracker::new();
+        let mut current = [NotificationWindow {
+            is_long_period: true,
+            ..window("weekly", 95)
+        }];
+        let mut rules = policy();
+        assert!(evaluate(&mut tracker, &current, 100, 0, &rules).is_none());
+        current[0].remaining_percent = 20;
+        let expected = if change_low {
+            rules.low_remaining_threshold = 30;
+            NotificationReason::PaceDeficit { deficit_points: 60 }
+        } else {
+            rules.pace_deficit_threshold = 15;
+            NotificationReason::LowRemaining {
+                remaining_percent: 20,
+            }
+        };
+        let batch = evaluate(&mut tracker, &current, 200, 0, &rules).unwrap();
+        assert_eq!(batch.items[0].reasons, vec![expected]);
+        assert!(evaluate(&mut tracker, &current, 201, 0, &rules).is_none());
+    }
+}
+
+#[test]
+fn toggling_a_rule_and_editing_quiet_hours_keeps_unrelated_thresholds_live() {
+    for change_low in [true, false] {
+        let mut tracker = NotificationTracker::new();
+        let mut current = [NotificationWindow {
+            is_long_period: true,
+            ..window("weekly", 95)
+        }];
+        let mut rules = policy();
+        assert!(evaluate(&mut tracker, &current, 100, 0, &rules).is_none());
+        rules.quiet_hours = QuietHours {
+            enabled: true,
+            start_minute: 60,
+            end_minute: 120,
+        };
+        rules.reset_enabled = false;
+        rules.low_remaining_enabled = !change_low;
+        rules.pace_deficit_enabled = change_low;
+        current[0].remaining_percent = 20;
+        let batch = evaluate(&mut tracker, &current, 200, 0, &rules).unwrap();
+        let expected = if change_low {
+            NotificationReason::PaceDeficit { deficit_points: 60 }
+        } else {
+            NotificationReason::LowRemaining {
+                remaining_percent: 20,
+            }
+        };
+        assert_eq!(batch.items[0].reasons, vec![expected]);
+        // Re-enabling the edited rule must not replay a crossing already observed.
+        assert!(evaluate(&mut tracker, &current, 201, 0, &policy()).is_none());
+    }
+}

@@ -9,7 +9,7 @@ use crate::infra::accounts::AccountConfig;
 use crate::infra::desktop::SETTINGS_WINDOW_LABEL;
 use crate::ipc::access::require_known_window;
 use crate::ipc::access::require_window_label;
-use crate::ipc::events::emit_quota_auto_continue_status;
+use crate::ipc::events::{emit_dashboard, emit_quota_auto_continue_status};
 use chrono::Utc;
 use serde::Serialize;
 use std::sync::atomic::Ordering;
@@ -109,15 +109,23 @@ pub async fn update_account(
 ) -> Result<(), String> {
     require_window_label(&window, SETTINGS_WINDOW_LABEL)?;
     let state = hub.resolve(Some(&config.id))?;
-    {
+    let previous = {
         let _guard = hub.store.operation.lock().await;
+        let previous = hub.store.config(&config.id).ok_or("accountMissing")?;
         hub.store.update(config.clone())?;
+        previous
+    };
+    if previous.enabled != config.enabled || previous.auto_continue != config.auto_continue {
+        state.quota_auto_continue.activate_cached_observation(
+            state.current_settings().quota_auto_continue_enabled,
+            Utc::now(),
+        );
     }
-    state
-        .quota_auto_continue
-        .activate_cached_observation(config.enabled && config.auto_continue, Utc::now());
-    let _guard = state.schedule_guard.lock().await;
-    state.reschedule_from_now_locked().await;
+    if previous.enabled != config.enabled {
+        if let Some(snapshot) = state.update_refresh_schedule(true).await {
+            emit_dashboard(&app, snapshot);
+        }
+    }
     emit_accounts_changed(&app);
     emit_quota_auto_continue_status(&app, &state);
     Ok(())

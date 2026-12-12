@@ -99,7 +99,7 @@ pub enum HistoryStorageStatus {
 pub struct LoadedUsageHistory {
     pub history: UsageHistory,
     pub status: HistoryStorageStatus,
-    /// 旧数据被裁剪，或文件无法安全读取时，集成层可据此尽快重写安全文件。
+    /// 迁移、压缩或成功隔离损坏文件后可重写；无法读取或未知版本必须保留原件。
     pub needs_rewrite: bool,
 }
 
@@ -478,7 +478,28 @@ impl UsageHistory {
     }
 
     pub fn sample_count(&self) -> usize {
-        self.streams
+        Self::count_samples(&self.streams)
+    }
+
+    /// 诊断只统计目标分区，不切换当前分区，也不为未采集的账号创建新分区。
+    pub(crate) fn account_sample_count(
+        &self,
+        identity: AccountIdentity<'_>,
+    ) -> Result<u32, FingerprintError> {
+        let fingerprint = account_fingerprint(&self.salt, identity)?;
+        let count = if self.account_fingerprint.as_ref() == Some(&fingerprint) {
+            self.sample_count()
+        } else {
+            self.accounts
+                .iter()
+                .find(|account| account.account_fingerprint == fingerprint)
+                .map_or(0, |account| Self::count_samples(&account.streams))
+        };
+        Ok(count.min(u32::MAX as usize) as u32)
+    }
+
+    fn count_samples(streams: &[StoredUsageStream]) -> usize {
+        streams
             .iter()
             .flat_map(|stream| &stream.cycles)
             .map(|cycle| cycle.samples.len())
@@ -661,10 +682,12 @@ fn decode_hex_exact(value: &str, expected_bytes: usize) -> Option<Vec<u8>> {
     }
     value
         .as_bytes()
-        .chunks_exact(2)
-        .map(|pair| {
-            let high = hex_nibble(pair[0])?;
-            let low = hex_nibble(pair[1])?;
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&[hi, lo]| {
+            let high = hex_nibble(hi)?;
+            let low = hex_nibble(lo)?;
             Some((high << 4) | low)
         })
         .collect()

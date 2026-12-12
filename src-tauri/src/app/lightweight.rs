@@ -120,8 +120,8 @@ pub(crate) fn ensure_window(
         .find(|c| c.label == label)
         .cloned()
         .ok_or("windowConfig")?;
-    if section == Some("about") {
-        config.url = tauri::WebviewUrl::App("index.html#about".into());
+    if let Some(section @ ("about" | "accounts")) = section {
+        config.url = tauri::WebviewUrl::App(format!("index.html#{section}").into());
     }
     let window = WebviewWindowBuilder::from_config(app, &config)
         .and_then(|b| b.build())
@@ -186,16 +186,17 @@ pub fn schedule(app: &AppHandle) {
         }
         let rt = app.state::<Runtime>();
         let _guard = rt.transition.lock().await;
-        if rt.generation.load(Ordering::Acquire) == generation
-            && !any_visible(&app)
-            && app
+        if rt.generation.load(Ordering::Acquire) != generation
+            || any_visible(&app)
+            || !app
                 .state::<Arc<AppState>>()
                 .current_settings()
                 .auto_lightweight
         {
-            if enter(&app).await.is_err() {
-                log::warn!("Could not release hidden windows");
-            }
+            return;
+        }
+        if enter(&app).await.is_err() {
+            log::warn!("Could not release hidden windows");
         }
     });
 }

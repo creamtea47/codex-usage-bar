@@ -132,6 +132,7 @@ pub struct NotificationBatch {
 
 #[derive(Debug, Clone)]
 struct WindowState {
+    five_hour_deadline: Option<i64>,
     low_remaining_handled: bool,
     pace_deficit_handled: bool,
 }
@@ -139,7 +140,7 @@ struct WindowState {
 /// Stateful rule evaluator. One tracker should be kept for the active account.
 #[derive(Debug)]
 pub struct NotificationTracker {
-    baseline_pending: bool,
+    previous_policy: Option<NotificationPolicy>,
     windows: HashMap<String, WindowState>,
     /// 事件 ID 和 generation ID 都来自统一识别器且不含账号明文。分别去重可防止
     /// 同一事件重复广播，以及异常调用方为同一代次构造不同 event ID。
@@ -156,22 +157,21 @@ impl Default for NotificationTracker {
 impl NotificationTracker {
     pub fn new() -> Self {
         Self {
-            baseline_pending: true,
+            previous_policy: None,
             windows: HashMap::new(),
             handled_reset_event_ids: HashSet::new(),
             handled_reset_generation_ids: HashSet::new(),
         }
     }
 
-    /// Forget all prior threshold state. Call this after notification thresholds,
-    /// switches, quiet hours, or language change. The next successful snapshot
-    /// establishes low/pace baselines; a reset newly confirmed on that same refresh
-    /// is still eligible because the persistent recognizer filters historical events.
+    /// Forget both thresholds when the account or master switch changes.
+    /// The next snapshot establishes low/pace baselines. Newly confirmed resets
+    /// remain eligible because the persistent recognizer filters historical events.
     pub fn reset_baseline(&mut self) {
         self.windows.clear();
         // 去重集合刻意跨设置基线保留；否则语言或阈值变化时，调用方同批重试会
         // 让同一 reset event 再次进入 Windows 通知。跨进程去重由持久化识别器负责。
-        self.baseline_pending = true;
+        self.previous_policy = None;
     }
 
     /// Evaluate one successful snapshot and return at most one merged batch.
@@ -213,7 +213,17 @@ impl NotificationTracker {
             return None;
         }
 
-        let establishes_baseline = self.baseline_pending;
+        // 按账号对比上一次实际评估的规则。只重建改动项，保留另一项本次跨线的提醒。
+        let previous = self.previous_policy.replace(*policy);
+        let establishes_baseline = previous.is_none();
+        let low_changed = previous.is_some_and(|p| {
+            p.low_remaining_enabled != policy.low_remaining_enabled
+                || p.low_remaining_threshold != policy.low_remaining_threshold
+        });
+        let pace_changed = previous.is_some_and(|p| {
+            p.pace_deficit_enabled != policy.pace_deficit_enabled
+                || p.pace_deficit_threshold != policy.pace_deficit_threshold
+        });
         if establishes_baseline {
             self.windows.clear();
             for window in snapshot.windows {
@@ -222,7 +232,6 @@ impl NotificationTracker {
                     baseline_state(window, snapshot.observed_at_unix_seconds, policy),
                 );
             }
-            self.baseline_pending = false;
         }
 
         let low_threshold = policy.low_remaining_threshold.min(100);
@@ -294,17 +303,39 @@ impl NotificationTracker {
                 .expect("current windows were synchronized before evaluation");
             let reasons = reasons_by_window.entry(window_index).or_default();
 
-            if remaining_percent <= low_threshold && !state.low_remaining_handled {
+            // 5 小时窗口没有周额度接续事件。只在越过旧截止且服务端已给出新周期后
+            // 重新启用低额提醒，不因额度短暂回升或提前返回下次时间重复发送。
+            if window.window_seconds == 5 * 3600 {
+                if let Some(next) = window.reset_at_unix_seconds {
+                    match state.five_hour_deadline {
+                        Some(old)
+                            if snapshot.observed_at_unix_seconds >= old
+                                && next > snapshot.observed_at_unix_seconds =>
+                        {
+                            state.low_remaining_handled = false;
+                            state.five_hour_deadline = Some(next);
+                        }
+                        None => state.five_hour_deadline = Some(next),
+                        _ => {}
+                    }
+                }
+            }
+
+            if low_changed {
+                state.low_remaining_handled = remaining_percent <= low_threshold;
+            } else if remaining_percent <= low_threshold && !state.low_remaining_handled {
                 state.low_remaining_handled = true;
                 if policy.low_remaining_enabled {
                     reasons.push(NotificationReason::LowRemaining { remaining_percent });
                 }
             }
 
-            if let Some(deficit) = pace_deficit_points(window, snapshot.observed_at_unix_seconds) {
-                let reaches_threshold =
-                    deficit > 0.0 && deficit + f64::EPSILON >= pace_threshold.into();
-                if reaches_threshold && !state.pace_deficit_handled {
+            let deficit = pace_deficit_points(window, snapshot.observed_at_unix_seconds)
+                .filter(|&points| points > 0.0 && points + f64::EPSILON >= pace_threshold.into());
+            if pace_changed {
+                state.pace_deficit_handled = deficit.is_some();
+            } else if let Some(deficit) = deficit {
+                if !state.pace_deficit_handled {
                     state.pace_deficit_handled = true;
                     if policy.pace_deficit_enabled {
                         reasons.push(NotificationReason::PaceDeficit {
@@ -355,6 +386,11 @@ fn baseline_state(
         .is_some_and(|deficit| deficit > 0.0 && deficit + f64::EPSILON >= pace_threshold.into());
 
     WindowState {
+        five_hour_deadline: if window.window_seconds == 5 * 3600 {
+            window.reset_at_unix_seconds
+        } else {
+            None
+        },
         low_remaining_handled: remaining_percent <= low_threshold,
         pace_deficit_handled: pace_already_reached,
     }

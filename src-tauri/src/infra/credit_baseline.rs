@@ -1,8 +1,10 @@
 use crate::domain::history::account_fingerprint;
 use crate::domain::history::generate_local_salt;
 use crate::domain::history::AccountIdentity;
+use crate::domain::reset_credit_details::{ExpiryHistory, ExpiryNotice, ResetCreditItem};
 use crate::infra::usage::ResetCreditAvailability;
 use crate::infra::usage::UsageAccountIdentity;
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -37,6 +39,8 @@ struct PersistedResetCreditState {
     account_fingerprint: Option<String>,
     #[serde(default)]
     available_count: Option<u64>,
+    #[serde(default, skip_serializing_if = "ExpiryHistory::is_empty")]
+    expiry_reminders: ExpiryHistory,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     extra_fingerprint: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -50,6 +54,7 @@ impl PersistedResetCreditState {
             salt: generate_local_salt(),
             account_fingerprint: None,
             available_count: None,
+            expiry_reminders: ExpiryHistory::default(),
             extra_fingerprint: None,
             extra: None,
         }
@@ -82,6 +87,35 @@ impl ResetCreditNotificationRuntime {
         self.state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// 同一账号的评估和系统通知提交串行进行，提交失败时保留上次成功记录。
+    pub fn notify_expiring(
+        &self,
+        credits: &[ResetCreditItem],
+        now: DateTime<Utc>,
+        lead_days: u8,
+        repeat_hours: u16,
+        notify: impl FnOnce(&ExpiryNotice) -> bool,
+    ) {
+        let mut state = self.state();
+        if state.account_fingerprint.is_none()
+            || state.available_count != Some(credits.len() as u64)
+        {
+            return;
+        }
+        let mut next = state.expiry_reminders.clone();
+        if let Some(notice) = next.evaluate(credits, now, lead_days, repeat_hours) {
+            if !notify(&notice) {
+                return;
+            }
+        }
+        if state.expiry_reminders != next {
+            state.expiry_reminders = next;
+            if save_state(&self.path, &state).is_err() {
+                log::warn!("重置卡到期提醒状态保存失败：类别=storage。");
+            }
+        }
     }
 
     pub fn observe_extra(
@@ -175,9 +209,11 @@ impl ResetCreditNotificationRuntime {
                 applicable_available_count: availability.applicable_available_count,
             });
 
-        let changed = account_changed
-            || state.available_count != Some(availability.available_count)
-            || state.account_fingerprint.as_deref() != Some(&fingerprint);
+        let changed =
+            account_changed || state.available_count != Some(availability.available_count);
+        if account_changed || availability.available_count == 0 {
+            state.expiry_reminders = ExpiryHistory::default();
+        }
         state.account_fingerprint = Some(fingerprint);
         state.available_count = Some(availability.available_count);
         if changed && save_state(&self.path, &state).is_err() {

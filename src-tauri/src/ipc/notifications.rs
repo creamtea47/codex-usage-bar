@@ -1,3 +1,4 @@
+use crate::app::account_hub::AccountHub;
 use crate::app::notifications::map_notification_permission;
 use crate::app::state::resolved_language;
 use crate::app::state::AppState;
@@ -6,11 +7,11 @@ use crate::domain::settings::NotificationEnableResult;
 use crate::domain::settings::NotificationPermission;
 use crate::infra::desktop::SETTINGS_WINDOW_LABEL;
 use crate::ipc::access::require_window_label;
-use crate::ipc::events::emit_dashboard;
 use std::sync::Arc;
 use tauri::plugin::PermissionState;
 use tauri::AppHandle;
 use tauri::Emitter;
+use tauri::Manager;
 use tauri::State;
 use tauri::WebviewWindow;
 use tauri_plugin_notification::NotificationExt;
@@ -43,7 +44,6 @@ pub(crate) async fn set_notifications_enabled(
             .unwrap_or(NotificationPermission::Unavailable)
     };
     let actual_enabled = enabled && permission == NotificationPermission::Granted;
-    let schedule_guard = state.schedule_guard.lock().await;
     let saved = {
         let _notification_evaluation = state.notification_evaluation();
         let mut settings = state.current_settings();
@@ -52,12 +52,15 @@ pub(crate) async fn set_notifications_enabled(
         state.reset_notification_baseline();
         saved
     };
-    let snapshot = state.reschedule_from_now_locked().await;
-    drop(schedule_guard);
+    if let Some(hub) = app.try_state::<Arc<AccountHub>>() {
+        for child in hub.all() {
+            let _guard = child.notification_evaluation();
+            child.reset_notification_baseline();
+        }
+    }
     if app.emit("settings-updated", saved.clone()).is_err() {
         log::warn!("无法广播通知设置变更。");
     }
-    emit_dashboard(&app, snapshot);
     Ok(NotificationEnableResult {
         enabled: actual_enabled,
         permission,

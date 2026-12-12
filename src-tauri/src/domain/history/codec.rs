@@ -53,7 +53,7 @@ pub(crate) fn recovered_history(status: HistoryStorageStatus) -> LoadedUsageHist
     LoadedUsageHistory {
         history: UsageHistory::new_random(),
         status,
-        needs_rewrite: status != HistoryStorageStatus::Missing,
+        needs_rewrite: status == HistoryStorageStatus::RecoveredCorrupt,
     }
 }
 

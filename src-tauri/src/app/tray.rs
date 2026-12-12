@@ -42,7 +42,36 @@ impl TrayTexts {
 }
 
 #[derive(Default)]
-struct TraySnapshot(Mutex<Option<DashboardSnapshot>>);
+struct TraySnapshot {
+    snapshot: Mutex<Option<DashboardSnapshot>>,
+    changed: tokio::sync::Notify,
+}
+
+/// Use one local clock for the selected account, even with no WebViews.
+/// Recompute on account changes and wake only at a visible boundary.
+fn start_summary_clock(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let cache = app.state::<TraySnapshot>();
+        loop {
+            let now = chrono::Local::now();
+            let deadline = cache
+                .snapshot
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .and_then(|data| summary::next_change(data, now));
+            let Some(deadline) = deadline else {
+                cache.changed.notified().await;
+                continue;
+            };
+            let wait = (deadline - now.to_utc()).to_std().unwrap_or_default();
+            tokio::select! {
+                _ = cache.changed.notified() => {}
+                _ = tokio::time::sleep(wait) => update_menu(&app),
+            }
+        }
+    });
+}
 
 fn create_menu(app: &AppHandle, language: Language) -> tauri::Result<Menu<tauri::Wry>> {
     let texts = TrayTexts::from_language(language);
@@ -57,14 +86,21 @@ fn create_menu(app: &AppHandle, language: Language) -> tauri::Result<Menu<tauri:
     let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, QUIT_ID, texts.quit, true, None::<&str>)?;
     let menu = Menu::new(app)?;
-    let selected = app.state::<Arc<AccountHub>>().store.selected_id();
+    let hub = app.state::<Arc<AccountHub>>();
+    let selected = hub.store.selected_id();
+    // 暂停的账号冷启动时没有快照；以账号配置判断，避免把未排期误作加载中。
+    let paused = selected
+        .as_deref()
+        .and_then(|id| hub.store.config(id))
+        .is_some_and(|config| !config.enabled);
     let rows = summary::rows(
         app.state::<TraySnapshot>()
-            .0
+            .snapshot
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .as_ref(),
         selected.as_deref(),
+        paused,
         language,
         chrono::Local::now(),
     );
@@ -135,17 +171,19 @@ pub fn create(app: &AppHandle, language: Language) -> tauri::Result<()> {
         log::warn!("无法取得默认窗口图标，托盘将使用系统回退图标。");
     }
     builder.build(app)?;
+    start_summary_clock(app.clone());
     Ok(())
 }
 
 pub(crate) fn update_dashboard(app: &AppHandle, snapshot: &DashboardSnapshot) {
     let cache = app.state::<TraySnapshot>();
-    let mut current = cache.0.lock().unwrap_or_else(|e| e.into_inner());
+    let mut current = cache.snapshot.lock().unwrap_or_else(|e| e.into_inner());
     if app.state::<Arc<AccountHub>>().store.selected_id() != snapshot.account_id {
         return;
     }
     *current = Some(snapshot.clone());
     drop(current);
+    cache.changed.notify_one();
     update_menu(app);
 }
 

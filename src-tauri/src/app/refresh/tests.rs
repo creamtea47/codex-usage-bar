@@ -10,9 +10,7 @@ use crate::domain::usage::DashboardStatus;
 use crate::infra::usage::UsageClient;
 use chrono::Duration as ChronoDuration;
 use chrono::Utc;
-use std::path::PathBuf;
 use std::sync::atomic::Ordering;
-use std::sync::Arc;
 
 #[test]
 fn stale_refresh_result_cannot_publish_after_a_newer_snapshot_commit() {
@@ -52,43 +50,104 @@ fn canceled_schedule_revisions_and_deadlines_are_never_current() {
     assert!(!refresh_completed_since(9, 10, 1, 2));
 }
 
+#[test]
+fn retry_copy_uses_the_committed_deadline_and_omits_unavailable_times() {
+    use super::connection_notification_body;
+    use crate::domain::settings::Language::{En, ZhCn};
+    let now = chrono::DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+    for (millis, zh, en) in [
+        (1, "1 秒", "1 sec"),
+        (29_900, "30 秒", "30 sec"),
+        (59_999, "1 分钟", "1 min"),
+        (90_000, "1 分 30 秒", "1 min 30 sec"),
+        (180_000, "3 分钟", "3 min"),
+        (300_000, "5 分钟", "5 min"),
+        (600_000, "10 分钟", "10 min"),
+        (1_800_000, "30 分钟", "30 min"),
+    ] {
+        let at = Some(now + ChronoDuration::milliseconds(millis));
+        assert!(
+            connection_notification_body(ZhCn, true, at, now).contains(&format!("{zh}后自动重试"))
+        );
+        assert!(connection_notification_body(En, true, at, now).ends_with(&format!("{en}.")));
+    }
+    for at in [None, Some(now), Some(now - ChronoDuration::seconds(1))] {
+        assert!(!connection_notification_body(ZhCn, true, at, now).contains("重试"));
+        assert!(!connection_notification_body(En, true, at, now).contains("Retry"));
+    }
+    assert!(connection_notification_body(ZhCn, false, Some(now), now).starts_with("连接已恢复"));
+    assert!(connection_notification_body(En, false, None, now).starts_with("Connection restored"));
+}
+
 #[tokio::test]
-async fn rescheduling_uses_current_fixed_interval_and_failure_backoff() {
-    let state = AppState::new(
+async fn interval_changes_do_not_postpone_backoff_or_schedule_paused_accounts() {
+    use crate::infra::accounts::{AccountStore, ImportSource, ManagedAccount};
+    let dir = std::env::temp_dir().join(format!("codex-schedule-{}", rand::random::<u64>()));
+    let store = AccountStore::open(dir.join("accounts")).unwrap();
+    let id = store
+        .import_document(
+            &serde_json::json!({"tokens":{"account_id":"fixture","access_token":"fixture"}}),
+            ImportSource::BrowserLogin,
+        )
+        .unwrap();
+    let mut state = AppState::new(
         UsageClient::new().unwrap(),
         StoredSettings::default(),
-        PathBuf::from("unused-schedule-test-settings.json"),
+        dir.join("settings.json"),
     )
     .unwrap();
+    state.account = Some(ManagedAccount::new(id.clone(), store.clone()));
     state.stored_settings().preferences.refresh_interval_seconds = 1_800;
-    let schedule_guard = state.schedule_guard.lock().await;
     let before = Utc::now();
-    let fixed = state.reschedule_from_now_locked().await;
+    let fixed = state.update_refresh_schedule(false).await.unwrap();
     let after = Utc::now();
     let fixed_deadline = fixed.next_refresh_at.unwrap();
     assert!(fixed_deadline >= before + ChronoDuration::seconds(1_800));
     assert!(fixed_deadline <= after + ChronoDuration::seconds(1_800));
 
     state.consecutive_failures.store(2, Ordering::Relaxed);
-    let before = Utc::now();
-    let retry = state.reschedule_from_now_locked().await;
-    let after = Utc::now();
-    let retry_deadline = retry.next_refresh_at.unwrap();
-    assert!(retry_deadline >= before + ChronoDuration::seconds(180));
-    assert!(retry_deadline <= after + ChronoDuration::seconds(180));
-    drop(schedule_guard);
+    let retry_deadline = state.refresh_deadline(180);
+    state.snapshot.lock().await.next_refresh_at = retry_deadline;
+    assert!(state.update_refresh_schedule(false).await.is_none());
+    assert_eq!(
+        state.current_snapshot().await.next_refresh_at,
+        retry_deadline
+    );
+    let mut config = store.config(&id).unwrap();
+    config.enabled = false;
+    store.update(config.clone()).unwrap();
+    assert_eq!(
+        state
+            .update_refresh_schedule(true)
+            .await
+            .unwrap()
+            .next_refresh_at,
+        None
+    );
+    assert_eq!(state.refresh_deadline(60), None);
+    config.enabled = true;
+    store.update(config).unwrap();
+    assert!(
+        state
+            .update_refresh_schedule(true)
+            .await
+            .unwrap()
+            .next_refresh_at
+            .unwrap()
+            <= Utc::now()
+    );
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[tokio::test]
 async fn concurrent_refresh_waits_for_the_single_flight_result_without_rebroadcasting_cache() {
-    let state = Arc::new(
-        AppState::new(
-            UsageClient::new().unwrap(),
-            StoredSettings::default(),
-            PathBuf::from("unused-test-settings.json"),
-        )
-        .unwrap(),
-    );
+    let dir = std::env::temp_dir().join(format!("codex-single-flight-{}", rand::random::<u64>()));
+    let state = AppState::new(
+        UsageClient::new().unwrap(),
+        StoredSettings::default(),
+        dir.join("settings.json"),
+    )
+    .unwrap();
     let expected = DashboardSnapshot {
         account_id: None,
         status: DashboardStatus::Ready,
@@ -100,18 +159,81 @@ async fn concurrent_refresh_waits_for_the_single_flight_result_without_rebroadca
         message: None,
         quota_windows: Vec::new(),
     };
-    let first_refresh = state.refresh_guard.lock().await;
-    let contender = {
-        let state = state.clone();
-        tokio::spawn(async move { state.refresh_dashboard().await })
-    };
-    tokio::task::yield_now().await;
-    *state.snapshot.lock().await = expected.clone();
-    state.refresh_generation.fetch_add(1, Ordering::Release);
-    drop(first_refresh);
+    for status in [
+        DashboardStatus::Ready,
+        DashboardStatus::Stale,
+        DashboardStatus::Error,
+    ] {
+        let expected = DashboardSnapshot {
+            status,
+            ..expected.clone()
+        };
+        let first_refresh = state.refresh_guard.lock().await;
+        let mut contender = std::pin::pin!(state.refresh_dashboard());
+        // Poll exactly once with the guard held so this test can never issue a real request.
+        tokio::select! {
+            biased;
+            _ = &mut contender => panic!("refresh must wait for the guard"),
+            _ = std::future::ready(()) => {}
+        }
+        *state.snapshot.lock().await = expected.clone();
+        state.refresh_generation.fetch_add(1, Ordering::Release);
+        drop(first_refresh);
 
-    let result = contender.await.unwrap();
-    assert_eq!(result.snapshot, expected);
-    assert!(!result.should_emit);
-    assert!(!result.was_successful);
+        let result = contender.await;
+        assert_eq!(result.snapshot, expected);
+        assert!(!result.should_emit);
+        assert_eq!(
+            result.was_successful,
+            expected.status == DashboardStatus::Ready
+        );
+    }
+    if dir.exists() {
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn paused_manual_reads_cannot_consume_global_connection_transitions() {
+    use super::{network::Connectivity, observe_connectivity, DashboardErrorCode};
+    use std::time::{Duration, Instant};
+
+    let connectivity = Connectivity::default();
+    let start = Instant::now();
+    let mut result = RefreshResult {
+        started: start + Duration::from_secs(1),
+        snapshot: DashboardSnapshot {
+            message: Some(DashboardErrorCode::Network),
+            status: DashboardStatus::Error,
+            ..Default::default()
+        },
+        was_successful: false,
+        should_emit: true,
+        history_effect: HistoryRefreshEffect::default(),
+        quota_auto_continue_changed: false,
+        reset_credit_observation: None,
+    };
+    assert_eq!(observe_connectivity(&connectivity, &result, false), None);
+    // A paused manual read can finish before an older, monitored read. Its
+    // start time must not supersede the scheduled account's pending failure.
+    assert_eq!(observe_connectivity(&connectivity, &result, true), None);
+    result.snapshot.next_refresh_at = Some(Utc::now() + ChronoDuration::minutes(1));
+    assert_eq!(observe_connectivity(&connectivity, &result, false), None);
+    result.started = start;
+    assert_eq!(
+        observe_connectivity(&connectivity, &result, true),
+        Some(true)
+    );
+    result.started += Duration::from_secs(2);
+    assert_eq!(observe_connectivity(&connectivity, &result, true), None);
+
+    result.was_successful = true;
+    result.snapshot.status = DashboardStatus::Ready;
+    result.snapshot.message = None;
+    result.started += Duration::from_secs(1);
+    assert_eq!(observe_connectivity(&connectivity, &result, false), None);
+    assert_eq!(
+        observe_connectivity(&connectivity, &result, true),
+        Some(false)
+    );
 }

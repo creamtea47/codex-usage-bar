@@ -16,8 +16,8 @@ use crate::infra::accounts;
 use crate::infra::app_update::AppUpdateState;
 use crate::infra::credit_baseline::ResetCreditNotificationRuntime;
 use crate::infra::credit_baseline::STATE_FILE_NAME as RESET_CREDIT_NOTIFICATION_STATE_FILE_NAME;
-use crate::infra::history_store::clear_history_storage;
 use crate::infra::history_store::load_history;
+use crate::infra::history_store::quarantine_corrupt_history;
 use crate::infra::history_store::save_history;
 use crate::infra::settings::save_settings as persist_settings;
 use crate::infra::settings::update_preferences;
@@ -75,6 +75,8 @@ pub(crate) struct AppState {
 pub(crate) struct HistoryRuntime {
     pub(crate) history: UsageHistory,
     pub(crate) storage_status: HistoryStorageStatus,
+    /// 保留启动时无法安全读取的历史文件，后续刷新和清除操作也不能覆盖它。
+    pub(crate) read_only: bool,
 }
 
 /// 刷新提交前短暂保留的 Rust 内部观察；账号材料不会进入快照、IPC、日志或状态文件。
@@ -110,22 +112,23 @@ impl AppState {
         let history_path = settings_path.with_file_name(USAGE_HISTORY_FILE_NAME);
         let loaded_history = load_history(&history_path);
         let mut history_status = loaded_history.status;
-        if loaded_history.needs_rewrite {
-            let discard_unknown_contents = matches!(
-                history_status,
-                HistoryStorageStatus::RecoveredCorrupt
-                    | HistoryStorageStatus::RecoveredUnsupported
-                    | HistoryStorageStatus::Unavailable
-            );
-            let rewrite = if discard_unknown_contents {
-                clear_history_storage(&history_path)
-                    .and_then(|_| save_history(&history_path, &loaded_history.history))
-            } else {
-                save_history(&history_path, &loaded_history.history)
-            };
-            if rewrite.is_err() {
-                history_status = HistoryStorageStatus::Unavailable;
+        let read_only = match history_status {
+            HistoryStorageStatus::RecoveredUnsupported | HistoryStorageStatus::Unavailable => true,
+            HistoryStorageStatus::RecoveredCorrupt => {
+                if quarantine_corrupt_history(&history_path).is_err() {
+                    history_status = HistoryStorageStatus::Unavailable;
+                    true
+                } else {
+                    false
+                }
             }
+            HistoryStorageStatus::Missing | HistoryStorageStatus::Ready => false,
+        };
+        if !read_only
+            && loaded_history.needs_rewrite
+            && save_history(&history_path, &loaded_history.history).is_err()
+        {
+            history_status = HistoryStorageStatus::Unavailable;
         }
         let directory = settings_path
             .parent()
@@ -138,6 +141,7 @@ impl AppState {
             usage_history: AsyncMutex::new(HistoryRuntime {
                 history: loaded_history.history,
                 storage_status: history_status,
+                read_only,
             }),
             update_check_sender,
             app_update: AppUpdateState::default(),
@@ -213,22 +217,30 @@ impl AppState {
         settings
     }
 
+    pub(crate) fn managed_account(&self) -> Result<&Arc<accounts::ManagedAccount>, String> {
+        self.account
+            .as_ref()
+            .filter(|account| {
+                !self.retired.load(std::sync::atomic::Ordering::Acquire)
+                    && account.config().is_some()
+            })
+            .ok_or_else(|| "accountMissing".to_owned())
+    }
+
     pub(crate) fn select_history_account(
         &self,
         runtime: &mut HistoryRuntime,
     ) -> Result<(), String> {
-        if let Some(account) = &self.account {
-            let credentials = account.identity()?;
-            let identity = credentials
-                .account_id
-                .as_deref()
-                .map(AccountIdentity::AccountId)
-                .unwrap_or_else(|| AccountIdentity::Token(&credentials.access_token));
-            runtime
-                .history
-                .select_account(identity)
-                .map_err(|_| "accountIdentityMissing")?;
-        }
+        let credentials = self.managed_account()?.identity()?;
+        let identity = credentials
+            .account_id
+            .as_deref()
+            .map(AccountIdentity::AccountId)
+            .unwrap_or_else(|| AccountIdentity::Token(&credentials.access_token));
+        runtime
+            .history
+            .select_account(identity)
+            .map_err(|_| "accountIdentityMissing")?;
         Ok(())
     }
 }
@@ -243,12 +255,14 @@ impl AppState {
                 .map_err(|_| "无法保存本地设置。".to_owned())?;
             let result = candidate.preferences.clone();
             *stored = candidate;
+            // 自动检查在启动延迟后才订阅。无订阅者时也保留新值，其他偏好不唤醒任务。
+            self.shared.update_check_sender.send_if_modified(|enabled| {
+                let changed = *enabled != result.auto_check_updates;
+                *enabled = result.auto_check_updates;
+                changed
+            });
             result
         };
-        let _ = self
-            .shared
-            .update_check_sender
-            .send(result.auto_check_updates);
         log::info!(
             "已保存挂件设置：置顶={}、锁定={}、关闭到托盘={}、刷新间隔={}秒、自动检查更新={}",
             result.always_on_top,

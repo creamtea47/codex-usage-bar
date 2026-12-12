@@ -219,3 +219,48 @@ fn persisted_state_contains_only_redacted_baseline_fields() {
     assert!(!path.with_extension("json.tmp").exists());
     cleanup(&path);
 }
+
+#[test]
+fn expiry_delivery_survives_restart_and_never_consumes_a_failed_submission() {
+    use chrono::Duration;
+    let path = temp_path("expiry");
+    let now = "2030-04-01T00:00:00Z".parse::<DateTime<Utc>>().unwrap();
+    let id = identity("sensitive-account-id");
+    let credits = crate::domain::reset_credit_details::parse_credit_details(&serde_json::json!({
+        "credits":[{"id":"private-card", "reset_type":"codex_rate_limits", "status":"available",
+                     "expires_at":"2030-04-03T08:00:00.456123Z"}]
+    }))
+    .unwrap();
+    let runtime = ResetCreditNotificationRuntime::new(path.clone());
+    runtime.observe(&id, Some(availability(1, Some(0))));
+    let mut calls = 0;
+    let mut deliver = |_: &ExpiryNotice| {
+        calls += 1;
+        calls > 1
+    };
+    runtime.notify_expiring(&credits, now, 3, 24, &mut deliver);
+    runtime.notify_expiring(&credits, now, 3, 24, &mut deliver);
+    let json = fs::read_to_string(&path).unwrap();
+    assert!(!json.contains("sensitive-account-id") && !json.contains("private-card"));
+    assert!(json.contains("lastSentAt"));
+    let restarted = ResetCreditNotificationRuntime::new(path.clone());
+    restarted.notify_expiring(&credits, now + Duration::hours(23), 3, 24, |_| {
+        panic!("early repeat")
+    });
+    restarted.notify_expiring(&credits, now + Duration::hours(24), 3, 24, &mut deliver);
+    restarted.notify_expiring(&credits, now + Duration::hours(25), 3, 0, |_| {
+        panic!("one-shot")
+    });
+    assert_eq!(restarted.observe(&id, Some(availability(1, Some(1)))), None);
+    restarted.observe(&identity("account-b"), Some(availability(1, None)));
+    restarted.notify_expiring(&credits, now + Duration::hours(25), 3, 0, &mut deliver);
+    restarted.observe(&identity("account-b"), Some(availability(0, None)));
+    restarted.notify_expiring(&credits, now + Duration::hours(26), 3, 1, |_| {
+        panic!("removed card")
+    });
+    assert!(!fs::read_to_string(&path)
+        .unwrap()
+        .contains("expiryReminders"));
+    assert_eq!(calls, 4);
+    cleanup(&path);
+}

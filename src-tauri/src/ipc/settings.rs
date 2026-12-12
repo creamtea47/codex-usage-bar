@@ -51,14 +51,11 @@ pub(crate) async fn save_settings(
             return Err("无法更新窗口锁定状态。".to_owned());
         }
     }
-    let should_reset_notification_baseline = next_settings.language != previous_settings.language
-        || next_settings.notifications != previous_settings.notifications;
-    // 设置发布与 deadline 替换共用一把排期锁：旧 sleep 要么先开始刷新，
-    // 要么看到新的修订号，不能在两者之间使用已取消的截止时间。
-    let schedule_guard = state.schedule_guard.lock().await;
+    let interval_changed =
+        previous_settings.refresh_interval_seconds != next_settings.refresh_interval_seconds;
     let stored = {
         let _notification_evaluation = state.notification_evaluation();
-        let saved = match state.save_preferences(next_settings) {
+        match state.save_preferences(next_settings) {
             Ok(saved) => saved,
             Err(error) => {
                 if let Some(window) = &main_window {
@@ -68,14 +65,8 @@ pub(crate) async fn save_settings(
                 log::warn!("挂件设置持久化失败，已尝试恢复主窗口状态。");
                 return Err(error);
             }
-        };
-        if should_reset_notification_baseline {
-            state.reset_notification_baseline();
         }
-        saved
     };
-    let snapshot = state.reschedule_from_now_locked().await;
-    drop(schedule_guard);
     if app.emit("settings-updated", stored.clone()).is_err() {
         log::warn!("无法向界面广播已保存设置。");
     }
@@ -83,18 +74,15 @@ pub(crate) async fn save_settings(
         let _ = settings_window.set_title(settings_window_title(stored.language));
     }
     tray::update_menu(&app);
-    if let Some(hub) = app.try_state::<Arc<AccountHub>>() {
-        for child in hub.all() {
-            if should_reset_notification_baseline {
-                let _guard = child.notification_evaluation();
-                child.reset_notification_baseline();
+    if interval_changed {
+        if let Some(hub) = app.try_state::<Arc<AccountHub>>() {
+            for child in hub.all() {
+                if let Some(refreshed) = child.update_refresh_schedule(false).await {
+                    emit_dashboard(&app, refreshed);
+                }
             }
-            let _guard = child.schedule_guard.lock().await;
-            let refreshed = child.reschedule_from_now_locked().await;
-            emit_dashboard(&app, refreshed);
         }
     }
-    emit_dashboard(&app, snapshot);
     Ok(stored)
 }
 

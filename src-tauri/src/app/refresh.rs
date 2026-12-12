@@ -63,23 +63,40 @@ impl AppState {
             .reset_baseline();
     }
 
-    pub(crate) fn retry_delay_seconds(&self) -> u64 {
-        let failures = self.consecutive_failures();
-        if failures == 0 {
-            self.current_settings().refresh_interval_seconds
-        } else {
-            failure_retry_seconds(failures)
-        }
+    pub(crate) fn monitoring_enabled(&self) -> bool {
+        !self.retired.load(Ordering::Acquire)
+            && self
+                .account
+                .as_ref()
+                .is_some_and(|account| account.config().is_some_and(|config| config.enabled))
     }
 
-    pub(crate) async fn reschedule_from_now_locked(&self) -> DashboardSnapshot {
-        let delay = self.retry_delay_seconds();
+    fn refresh_deadline(&self, seconds: u64) -> Option<DateTime<Utc>> {
+        self.monitoring_enabled()
+            .then(|| Utc::now() + ChronoDuration::seconds(seconds as i64))
+    }
+
+    /// 调整常规轮询不改变退避倒计时。暂停时清除截止时间，恢复时立即刷新。
+    pub(crate) async fn update_refresh_schedule(
+        &self,
+        monitoring_changed: bool,
+    ) -> Option<DashboardSnapshot> {
+        let _guard = self.schedule_guard.lock().await;
+        let deadline = if monitoring_changed {
+            self.refresh_deadline(0)
+        } else {
+            if self.consecutive_failures() > 0 || !self.monitoring_enabled() {
+                return None;
+            }
+            self.refresh_deadline(self.current_settings().refresh_interval_seconds)
+        };
         let mut snapshot = self.snapshot.lock().await;
-        snapshot.next_refresh_at = Some(Utc::now() + ChronoDuration::seconds(delay as i64));
+        snapshot.next_refresh_at = deadline;
+        snapshot.account_id = self.account.as_ref().map(|a| a.id.clone());
         let result = snapshot.clone();
         drop(snapshot);
         self.notify_schedule_changed();
-        result
+        Some(result)
     }
 }
 
@@ -102,8 +119,8 @@ impl AppState {
                     drop(completed);
                     return RefreshResult {
                         started: std::time::Instant::now(),
+                        was_successful: snapshot.status == DashboardStatus::Ready,
                         snapshot,
-                        was_successful: false,
                         should_emit: false,
                         history_effect: HistoryRefreshEffect::default(),
                         quota_auto_continue_changed: false,
@@ -149,11 +166,11 @@ impl AppState {
                 let _schedule_guard = self.schedule_guard.lock().await;
                 // 必须在请求完成后、持有排期锁时重读，避免旧请求覆盖新设置。
                 let interval = self.current_settings().refresh_interval_seconds;
-                fresh.next_refresh_at = Some(Utc::now() + ChronoDuration::seconds(interval as i64));
+                fresh.next_refresh_at = self.refresh_deadline(interval);
                 log::info!(
-                    "用量刷新成功：窗口数={}，下次刷新间隔={}秒",
+                    "用量刷新成功：窗口数={}，自动刷新间隔（秒）={:?}",
                     fresh.quota_windows.len(),
-                    interval
+                    fresh.next_refresh_at.map(|_| interval)
                 );
                 let mut snapshot = self.snapshot.lock().await;
                 *snapshot = fresh.clone();
@@ -188,16 +205,15 @@ impl AppState {
                         DashboardStatus::Stale
                     };
                 snapshot.message = Some(error.code());
-                snapshot.next_refresh_at =
-                    Some(Utc::now() + ChronoDuration::seconds(retry_seconds as i64));
+                snapshot.next_refresh_at = self.refresh_deadline(retry_seconds);
                 let result = snapshot.clone();
                 drop(snapshot);
                 self.notify_schedule_changed();
                 log::warn!(
-                    "用量刷新失败：类别={:?}、连续失败={}、下次重试={}秒",
+                    "用量刷新失败：类别={:?}、连续失败={}、自动重试延迟（秒）={:?}",
                     error.code(),
                     failures,
-                    retry_seconds
+                    result.next_refresh_at.map(|_| retry_seconds)
                 );
                 RefreshResult {
                     started,
@@ -238,27 +254,21 @@ pub(crate) fn scheduled_deadline_is_current(
 pub(crate) fn start_refresh_loop(app: AppHandle, state: Arc<AppState>) {
     tauri::async_runtime::spawn(async move {
         let mut schedule_receiver = state.schedule_sender.subscribe();
-        if state
-            .account
-            .as_ref()
-            .is_none_or(|a| a.config().is_some_and(|c| c.enabled))
-        {
+        if state.monitoring_enabled() {
             refresh_and_emit(&app, &state).await;
         }
         loop {
             if state.retired.load(Ordering::Acquire) {
                 break;
             }
-            if let Some(account) = &state.account {
-                let Some(config) = account.config() else {
+            let Some(config) = state.account.as_ref().and_then(|account| account.config()) else {
+                break;
+            };
+            if !config.enabled {
+                if schedule_receiver.changed().await.is_err() {
                     break;
-                };
-                if !config.enabled {
-                    if schedule_receiver.changed().await.is_err() {
-                        break;
-                    }
-                    continue;
                 }
+                continue;
             }
             let revision = *schedule_receiver.borrow_and_update();
             let deadline = state.current_snapshot().await.next_refresh_at;
@@ -279,7 +289,7 @@ pub(crate) fn start_refresh_loop(app: AppHandle, state: Arc<AppState>) {
                     let schedule_guard = state.schedule_guard.lock().await;
                     let current_revision = *schedule_receiver.borrow();
                     let current_deadline = state.current_snapshot().await.next_refresh_at;
-                    let should_refresh = scheduled_deadline_is_current(
+                    let should_refresh = state.monitoring_enabled() && scheduled_deadline_is_current(
                         revision,
                         current_revision,
                         deadline,
@@ -297,9 +307,11 @@ pub(crate) fn start_refresh_loop(app: AppHandle, state: Arc<AppState>) {
 
 pub(crate) async fn refresh_and_emit(app: &AppHandle, state: &AppState) -> bool {
     let result = state.refresh_dashboard().await;
-    let was_successful = result.was_successful;
-    let _ = finalize_refresh_result(app, state, result).await;
-    was_successful
+    let current = finalize_refresh_result(app, state, result).await;
+    current.status == DashboardStatus::Ready
+        && !state.retired.load(Ordering::Acquire)
+        && state.completed_network_revision.load(Ordering::Acquire)
+            == state.network_revision.load(Ordering::Acquire)
 }
 
 pub(crate) fn refresh_result_is_current(
@@ -307,6 +319,64 @@ pub(crate) fn refresh_result_is_current(
     current: &DashboardSnapshot,
 ) -> bool {
     result.should_emit && result.snapshot == *current
+}
+
+/// 仅监测中的账号参与全局连接状态。暂停账号的手动刷新没有重试排期，
+/// 不能提前消费其他账号的断开事件，也不能结束仍在持续的断线提醒。
+fn observe_connectivity(
+    connectivity: &network::Connectivity,
+    result: &RefreshResult,
+    monitoring_enabled: bool,
+) -> Option<bool> {
+    if !monitoring_enabled || result.snapshot.next_refresh_at.is_none() || !result.should_emit {
+        return None;
+    }
+    let offline = result.snapshot.message == Some(DashboardErrorCode::Network);
+    ((offline || result.was_successful) && connectivity.observe(result.started, offline))
+        .then_some(offline)
+}
+
+fn connection_notification_body(
+    language: Language,
+    offline: bool,
+    deadline: Option<DateTime<Utc>>,
+    now: DateTime<Utc>,
+) -> String {
+    let zh = language == Language::ZhCn;
+    if !offline {
+        return if zh {
+            "连接已恢复，已读取最新 Codex 用量。"
+        } else {
+            "Connection restored. Codex usage is up to date."
+        }
+        .into();
+    }
+    let Some(wait) = deadline
+        .and_then(|at| (at - now).to_std().ok())
+        .filter(|d| !d.is_zero())
+    else {
+        return if zh {
+            "无法连接 Codex 用量服务。"
+        } else {
+            "Cannot connect to Codex usage."
+        }
+        .into();
+    };
+    // 以已提交的实际排期为准，向上取整以免刚排定的一分钟显示为 59 秒。
+    let total = wait.as_secs() + u64::from(wait.subsec_nanos() != 0);
+    let delay = match (zh, total / 60, total % 60) {
+        (true, 0, seconds) => format!("{seconds} 秒"),
+        (true, minutes, 0) => format!("{minutes} 分钟"),
+        (true, minutes, seconds) => format!("{minutes} 分 {seconds} 秒"),
+        (false, 0, seconds) => format!("{seconds} sec"),
+        (false, minutes, 0) => format!("{minutes} min"),
+        (false, minutes, seconds) => format!("{minutes} min {seconds} sec"),
+    };
+    if zh {
+        format!("无法连接 Codex 用量服务，约 {delay}后自动重试。")
+    } else {
+        format!("Cannot connect to Codex usage. Retrying automatically in about {delay}.")
+    }
 }
 
 /**
@@ -320,34 +390,32 @@ pub(crate) async fn finalize_refresh_result(
 ) -> DashboardSnapshot {
     let _publish_barrier = state.refresh_guard.lock().await;
     let current = state.current_snapshot().await;
-    if state.completed_network_revision.load(Ordering::Acquire)
-        != state.network_revision.load(Ordering::Acquire)
+    if state.retired.load(Ordering::Acquire)
+        || state.completed_network_revision.load(Ordering::Acquire)
+            != state.network_revision.load(Ordering::Acquire)
         || !refresh_result_is_current(&result, &current)
     {
         return current;
     }
-    if result.should_emit {
-        let offline = result.snapshot.message == Some(DashboardErrorCode::Network);
-        if (offline || result.was_successful)
-            && app
-                .state::<network::Connectivity>()
-                .observe(result.started, offline)
-        {
-            let settings = state.current_settings();
-            if settings.notifications.connection_enabled && alerts_allowed(&settings) {
-                let body = match (resolved_language(settings.language), offline) {
-                    (Language::ZhCn, true) => "无法连接 Codex 用量服务，将自动重试。",
-                    (Language::ZhCn, false) => "连接已恢复，已读取最新 Codex 用量。",
-                    (_, true) => "Cannot connect to Codex usage. Retrying automatically.",
-                    (_, false) => "Connection restored. Codex usage is up to date.",
-                };
-                let _ = app
-                    .notification()
-                    .builder()
-                    .title("CodexUsageBar")
-                    .body(body)
-                    .show();
-            }
+    if let Some(offline) = observe_connectivity(
+        &app.state::<network::Connectivity>(),
+        &result,
+        state.monitoring_enabled(),
+    ) {
+        let settings = state.current_settings();
+        if settings.notifications.connection_enabled && alerts_allowed(&settings) {
+            let body = connection_notification_body(
+                resolved_language(settings.language),
+                offline,
+                result.snapshot.next_refresh_at,
+                Utc::now(),
+            );
+            let _ = app
+                .notification()
+                .builder()
+                .title("CodexUsageBar")
+                .body(body)
+                .show();
         }
     }
     if result.should_emit && result.was_successful {
@@ -361,6 +429,7 @@ pub(crate) async fn finalize_refresh_result(
                         .observe(&observation.account_identity, observation.availability)
                 });
         if let Some(observation) = result.reset_credit_observation.as_ref() {
+            crate::app::reset_credits::schedule_expiry_check(app, state, observation.availability);
             if let Some(increase) = state.reset_credit_notifications.observe_extra(
                 &observation.account_identity,
                 result.snapshot.extra_credits.as_ref(),

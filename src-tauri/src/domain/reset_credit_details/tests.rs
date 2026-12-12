@@ -62,3 +62,90 @@ fn cache_expires_retains_failures_and_rejects_an_old_generation() {
     assert!(cache.get(now + Duration::seconds(304)).is_none());
     assert!(ResetCreditCache::default().get(now).is_none());
 }
+
+#[test]
+fn expiry_groups_only_held_future_credits_within_the_exact_lead_time() {
+    let now = "2030-04-01T00:00:00Z".parse::<DateTime<Utc>>().unwrap();
+    let credits = parse_credit_details(&serde_json::json!({"credits":[
+        {"reset_type":"codex_rate_limits","status":"redeemed","expires_at":"2030-04-01T10:00:00Z"},
+        {"reset_type":"codex_rate_limits","status":"available","expires_at":null},
+        {"reset_type":"codex_rate_limits","status":"available","expires_at":"2030-03-30T10:00:00Z"},
+        {"reset_type":"codex_rate_limits","status":"available","expires_at":"2030-04-01T00:00:00Z"},
+        {"reset_type":"codex_rate_limits","status":"available","expires_at":"2030-04-01T16:00:00Z"},
+        {"reset_type":"codex_rate_limits","status":"available","expires_at":"2030-04-02T00:00:00+08:00"},
+        {"reset_type":"codex_rate_limits","status":"available","expires_at":"2030-04-04T00:00:00Z"},
+        {"reset_type":"codex_rate_limits","status":"available","expires_at":"2030-04-04T00:00:00.001Z"}
+    ]})).unwrap();
+    let mut history = ExpiryHistory::default();
+    assert_eq!(
+        history.evaluate(&credits, now, 3, 0),
+        Some(ExpiryNotice {
+            count: 3,
+            earliest: now + Duration::hours(16),
+        })
+    );
+    assert_eq!(history.evaluate(&credits, now, 3, 0), None);
+    assert_eq!(
+        history.evaluate(&credits, now + Duration::hours(17), 3, 0),
+        Some(ExpiryNotice {
+            count: 1,
+            earliest: now + Duration::days(3) + Duration::milliseconds(1),
+        })
+    );
+    assert_eq!(
+        history.evaluate(&credits, now + Duration::days(4), 3, 1),
+        None
+    );
+    assert!(history.is_empty());
+}
+
+#[test]
+fn expiry_repeats_from_actual_delivery_with_no_backlog_and_tracks_new_cards() {
+    let now = "2030-04-01T00:00:00Z".parse::<DateTime<Utc>>().unwrap();
+    let expiry = now + Duration::days(3);
+    let credits = vec![
+        ResetCreditItem {
+            expires_at: Some(expiry),
+            status: "available",
+            supported_by_plan: None,
+        };
+        2
+    ];
+    let mut history = ExpiryHistory::default();
+    let one = || {
+        Some(ExpiryNotice {
+            count: 1,
+            earliest: expiry,
+        })
+    };
+    assert_eq!(history.evaluate(&credits[..1], now, 3, 24), one());
+    let unknown = [ResetCreditItem {
+        expires_at: None,
+        ..credits[0].clone()
+    }];
+    assert_eq!(history.evaluate(&unknown, now, 3, 0), None);
+    assert_eq!(history.evaluate(&credits[..1], now, 3, 0), None);
+    assert_eq!(history.evaluate(&credits, now, 3, 24), one());
+    assert_eq!(
+        history.evaluate(&credits, now + Duration::hours(23), 3, 24),
+        None
+    );
+    assert_eq!(
+        history.evaluate(&credits[..1], now + Duration::hours(24), 3, 24),
+        one()
+    );
+    assert_eq!(
+        history.evaluate(&credits[..1], now + Duration::hours(55), 3, 2),
+        one()
+    );
+    assert_eq!(
+        history.evaluate(&credits[..1], now + Duration::hours(56), 3, 2),
+        None
+    );
+    assert_eq!(
+        history.evaluate(&credits[..1], now + Duration::hours(60), 3, 0),
+        None
+    );
+    assert_eq!(history.evaluate(&[], now + Duration::hours(61), 3, 0), None);
+    assert!(history.is_empty());
+}

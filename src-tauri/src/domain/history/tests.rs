@@ -204,6 +204,7 @@ fn corrupt_and_unknown_files_recover_empty_without_blocking() {
     .unwrap();
     let recovered = load_history_at(&unknown, at(9, 0));
     assert_eq!(recovered.status, HistoryStorageStatus::RecoveredUnsupported);
+    assert!(!recovered.needs_rewrite);
     assert!(recovered.history.is_empty());
     let serialized = serde_json::to_string(&recovered.history).unwrap();
     assert!(!serialized.contains("must-not-survive"));
@@ -211,17 +212,14 @@ fn corrupt_and_unknown_files_recover_empty_without_blocking() {
 }
 
 #[test]
-fn explicit_storage_clear_removes_target_and_temporary_files() {
-    let path = temp_path("clear-storage");
-    let temporary_path = path.with_extension("json.tmp");
-    fs::write(&path, b"old-account-history").unwrap();
-    fs::write(&temporary_path, b"stale-temporary-history").unwrap();
-
-    clear_history_storage(&path).unwrap();
-    assert!(!path.exists());
-    assert!(!temporary_path.exists());
-    // Missing files are already in the desired privacy-safe state.
-    clear_history_storage(&path).unwrap();
+fn saving_does_not_clobber_a_newer_schema_or_corrupt_file() {
+    let path = temp_path("unknown-schema");
+    for original in [r#"{"schemaVersion":999}"#, "not-json"] {
+        fs::write(&path, original).unwrap();
+        assert!(save_history(&path, &history()).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    }
+    fs::remove_file(path).unwrap();
 }
 
 #[test]

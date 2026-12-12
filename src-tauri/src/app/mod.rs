@@ -8,6 +8,7 @@ pub(crate) mod lightweight;
 pub(crate) mod network;
 pub(crate) mod notifications;
 pub(crate) mod refresh;
+pub(crate) mod reset_credits;
 pub(crate) mod state;
 pub(crate) mod tray;
 pub(crate) mod updates;

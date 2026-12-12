@@ -1,3 +1,4 @@
+use crate::app::account_hub;
 use crate::app::continuation::QuotaAutoContinuePhase;
 use crate::app::notifications::map_notification_permission;
 use crate::app::state::resolved_language;
@@ -257,11 +258,17 @@ pub(crate) async fn get_diagnostics(
     state: State<'_, Arc<AppState>>,
 ) -> Result<String, String> {
     require_window_label(&window, SETTINGS_WINDOW_LABEL)?;
-    let settings = state.current_settings();
-    let snapshot = state.current_snapshot().await;
+    // 一次确定诊断账号，避免读取无刷新任务的根状态或其他账号最近写入的历史分区。
+    let state = account_hub::resolve(&app, &state, None)?;
+    let mut settings = state.current_settings();
+    let snapshot = if state.account.is_some() {
+        state.current_snapshot().await
+    } else {
+        settings.quota_auto_continue_enabled = false;
+        crate::domain::usage::DashboardSnapshot::signed_out()
+    };
     let update = state.shared.app_update.current_info().await;
-    let runtime = state.shared.usage_history.lock().await;
-    let history = runtime.history.summary();
+    let (history_sample_count, history_storage_status) = selected_history_summary(&state).await;
     let permission = app
         .notification()
         .permission_state()
@@ -296,12 +303,33 @@ pub(crate) async fn get_diagnostics(
         update_status,
         update_last_checked_at: update.checked_at,
         history_enabled: settings.history_enabled,
-        history_sample_count: history.sample_count,
-        history_storage_status: runtime.storage_status,
+        history_sample_count,
+        history_storage_status,
         minimize_to_tray_on_close: settings.minimize_to_tray_on_close,
         quota_auto_continue_enabled: settings.quota_auto_continue_enabled,
         quota_auto_continue_phase: quota_auto_continue.phase,
     }))
+}
+
+async fn selected_history_summary(state: &AppState) -> (u32, HistoryStorageStatus) {
+    let account_id = state
+        .managed_account()
+        .ok()
+        .and_then(|account| account.identity().ok()?.account_id);
+    let runtime = state.shared.usage_history.lock().await;
+    if state.account.is_none() {
+        return (0, runtime.storage_status);
+    }
+    let count = account_id.as_deref().and_then(|id| {
+        runtime
+            .history
+            .account_sample_count(crate::domain::history::AccountIdentity::AccountId(id))
+            .ok()
+    });
+    match count {
+        Some(count) => (count, runtime.storage_status),
+        None => (0, HistoryStorageStatus::Unavailable),
+    }
 }
 
 #[cfg(test)]

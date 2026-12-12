@@ -3,7 +3,6 @@ use crate::app::notifications::quota_window_index;
 use crate::app::state::AppState;
 use crate::app::state::HistoryRefreshEffect;
 use crate::domain::history::AccountIdentity;
-use crate::domain::history::AccountSelection;
 use crate::domain::history::Forecast as HistoryForecast;
 use crate::domain::history::ForecastStatus as HistoryForecastStatus;
 use crate::domain::history::HistoryGenerationInput;
@@ -77,31 +76,12 @@ impl AppState {
         };
         let mut runtime = self.shared.usage_history.lock().await;
         // 与专属采集开关命令在同一锁序下重读，避免禁用期间的在途刷新继续采样。
-        let history_enabled = self.current_settings().history_enabled;
-        if !history_enabled {
-            let account_changed = match runtime.history.select_account(identity) {
-                Ok(AccountSelection::Unchanged) => false,
-                Ok(AccountSelection::Initialized | AccountSelection::Switched { .. }) => true,
-                Err(_) => {
-                    runtime.storage_status = HistoryStorageStatus::Unavailable;
-                    false
-                }
-            };
-            if account_changed {
-                let saved = save_history(&self.shared.history_path, &runtime.history);
-                runtime.storage_status = if saved.is_ok() {
-                    HistoryStorageStatus::Ready
-                } else {
-                    HistoryStorageStatus::Unavailable
-                };
-            }
+        if !self.current_settings().history_enabled || runtime.read_only {
+            // 暂停时不为多账号后台轮询反复切换或重写共享历史。
             for window in &mut snapshot.quota_windows {
                 window.forecast = None;
             }
-            return HistoryRefreshEffect {
-                changed: account_changed,
-                account_changed: account_changed && self.account.is_none(),
-            };
+            return HistoryRefreshEffect::default();
         }
         let mutation = match runtime.history.record_successful_snapshot_with_generations(
             identity,
@@ -277,10 +257,10 @@ pub(crate) async fn query(
             HistoryStorageStatus::Missing | HistoryStorageStatus::Ready => {
                 HistoryResponseStorageStatus::Empty
             }
-            HistoryStorageStatus::RecoveredCorrupt | HistoryStorageStatus::RecoveredUnsupported => {
-                HistoryResponseStorageStatus::Recovered
+            HistoryStorageStatus::RecoveredCorrupt => HistoryResponseStorageStatus::Recovered,
+            HistoryStorageStatus::RecoveredUnsupported | HistoryStorageStatus::Unavailable => {
+                HistoryResponseStorageStatus::Unavailable
             }
-            HistoryStorageStatus::Unavailable => HistoryResponseStorageStatus::Unavailable,
         };
         (query, storage_status)
     };
@@ -324,26 +304,14 @@ pub(crate) async fn set_collection_enabled(
     app: &AppHandle,
     enabled: bool,
 ) -> Result<Settings, String> {
-    // 先等待在途刷新，再同时占用刷新与排期锁。这样命令返回后既不会回写旧采集状态，
-    // 也不会让已取消的 deadline 在配置发布和重新排期之间启动。
-    let refresh_barrier = state.refresh_guard.lock().await;
-    let schedule_guard = state.schedule_guard.lock().await;
     let mut settings = state.current_settings();
     settings.history_enabled = enabled;
     let saved = state.save_preferences(settings).inspect_err(|_| {
         log::warn!("更新本地趋势采集状态失败：类别=settings-storage。");
     })?;
-    if !enabled {
-        state.clear_snapshot_forecasts().await;
-    }
-    let snapshot = state.reschedule_from_now_locked().await;
-    drop(schedule_guard);
     if app.emit("settings-updated", saved.clone()).is_err() {
         log::warn!("广播本地趋势采集设置失败：类别=event。");
     }
-    state.apply_auto_main_height(app, &snapshot);
-    emit_dashboard(app, snapshot);
-    drop(refresh_barrier);
     if let Some(hub) = app.try_state::<Arc<AccountHub>>() {
         for child in hub.all() {
             let _guard = child.refresh_guard.lock().await;
@@ -367,6 +335,9 @@ pub(crate) async fn clear_account(state: &AppState, app: &AppHandle) -> Result<(
     {
         let mut runtime = state.shared.usage_history.lock().await;
         state.select_history_account(&mut runtime)?;
+        if runtime.read_only {
+            return Err("historyStorageUnavailable".into());
+        }
         let mut replacement = runtime.history.clone();
         removed = replacement.clear_samples();
         let saved =

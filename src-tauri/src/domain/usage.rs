@@ -89,6 +89,16 @@ pub struct DashboardSnapshot {
     pub quota_windows: Vec<QuotaWindow>,
 }
 
+impl DashboardSnapshot {
+    pub(crate) fn signed_out() -> Self {
+        Self {
+            status: DashboardStatus::Error,
+            message: Some(DashboardErrorCode::AuthMissing),
+            ..Self::default()
+        }
+    }
+}
+
 impl Default for DashboardSnapshot {
     fn default() -> Self {
         Self {

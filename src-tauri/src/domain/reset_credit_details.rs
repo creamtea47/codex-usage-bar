@@ -1,8 +1,9 @@
 //! 重置卡只读明细和短期缓存；不保留卡 ID，也没有兑换路径。
 use crate::domain::usage::DashboardErrorCode;
-use chrono::{DateTime, Utc};
-use serde::Serialize;
+use chrono::{DateTime, Duration, Utc};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 pub const CACHE_SECONDS: i64 = 300;
 
@@ -39,6 +40,7 @@ impl ResetCreditCache {
         if self.count != count {
             self.count = count;
             self.generation = self.generation.wrapping_add(1);
+            self.value = None;
         }
     }
     pub fn generation(&self) -> u64 {
@@ -94,6 +96,94 @@ impl ResetCreditCache {
             value.status = "stale";
         }
         value
+    }
+}
+
+/// 以同一到期时刻的持有量为单位去重，不保存卡号、凭据或上游响应。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(transparent)]
+pub struct ExpiryHistory(BTreeMap<DateTime<Utc>, SentReminder>);
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct SentReminder {
+    count: usize,
+    last_sent_at: DateTime<Utc>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct ExpiryNotice {
+    pub count: usize,
+    pub earliest: DateTime<Utc>,
+}
+
+impl ExpiryHistory {
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// 调用方只在系统通知提交成功后保存这份候选记录。休眠或静默结束后只提醒当前仍有效的卡。
+    pub fn evaluate(
+        &mut self,
+        credits: &[ResetCreditItem],
+        now: DateTime<Utc>,
+        lead_days: u8,
+        repeat_hours: u16,
+    ) -> Option<ExpiryNotice> {
+        let mut groups = BTreeMap::<_, usize>::new();
+        for expiry in credits
+            .iter()
+            .filter(|credit| credit.status == "available")
+            .filter_map(|credit| credit.expires_at)
+            .filter(|expiry| *expiry > now)
+        {
+            *groups.entry(expiry).or_default() += 1;
+        }
+        // 有效期暂时缺失时，无法断定某张卡已消失。保留仍有效的去重记录，避免补全日期后再提醒。
+        let incomplete = credits.iter().any(|credit| credit.expires_at.is_none());
+        self.0.retain(|expiry, sent| {
+            if incomplete {
+                return *expiry > now;
+            }
+            if let Some(count) = groups.get(expiry) {
+                sent.count = sent.count.min(*count);
+                true
+            } else {
+                false
+            }
+        });
+        let mut notice: Option<ExpiryNotice> = None;
+        for (expiry, count) in groups {
+            if expiry - now > Duration::days(lead_days.into()) {
+                break;
+            }
+            let due = match self.0.get(&expiry) {
+                Some(sent)
+                    if repeat_hours == 0
+                        || now - sent.last_sent_at < Duration::hours(repeat_hours.into()) =>
+                {
+                    count.saturating_sub(sent.count)
+                }
+                _ => count,
+            };
+            if due == 0 {
+                continue;
+            }
+            notice
+                .get_or_insert(ExpiryNotice {
+                    count: 0,
+                    earliest: expiry,
+                })
+                .count += due;
+            self.0.insert(
+                expiry,
+                SentReminder {
+                    count,
+                    last_sent_at: now,
+                },
+            );
+        }
+        notice
     }
 }
 

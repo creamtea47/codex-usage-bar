@@ -22,8 +22,27 @@ pub(crate) fn get_quota_auto_continue_status(
     window: WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<QuotaAutoContinueStatus, String> {
-    let state = account_hub::resolve(window.app_handle(), &state, account_id.as_deref())?;
     require_window_label(&window, SETTINGS_WINDOW_LABEL)?;
+    let state = account_hub::resolve(window.app_handle(), &state, account_id.as_deref())?;
+    if state.account.is_none() {
+        // 根状态可能保留升级前的接续记录，无账号时不把它当成当前账号的历史。
+        return Ok(QuotaAutoContinueStatus {
+            account_id: None,
+            enabled: false,
+            phase: quota_auto_continue::QuotaAutoContinuePhase::Disabled,
+            target_reset_at: None,
+            next_attempt_at: None,
+            attempted_count: 0,
+            last_attempt_at: None,
+            last_success_at: None,
+            last_error_code: None,
+            selected_model: None,
+            last_automatic_result: None,
+            last_manual_result: None,
+            last_trigger_reason: None,
+            last_reset_detected_at: None,
+        });
+    }
     let enabled = state.current_settings().quota_auto_continue_enabled;
     Ok(state.quota_auto_continue.status(enabled, Utc::now()))
 }
@@ -36,20 +55,18 @@ pub(crate) async fn set_quota_auto_continue_enabled(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
 ) -> Result<QuotaAutoContinueStatus, String> {
-    let state = account_hub::resolve(window.app_handle(), &state, account_id.as_deref())?;
     require_window_label(&window, SETTINGS_WINDOW_LABEL)?;
-    let mut next = state.current_settings();
-    next.quota_auto_continue_enabled = enabled;
-    let saved = if let Some(account) = &state.account {
+    let state = account_hub::resolve(window.app_handle(), &state, account_id.as_deref())?;
+    let account = state.managed_account()?;
+    {
         let _guard = account.store.operation.lock().await;
         let mut config = account.config().ok_or("accountMissing")?;
         config.auto_continue = enabled;
         account.store.update(config)?;
-        account_hub::emit_accounts_changed(&app);
-        next
-    } else {
-        state.save_preferences(next)?
-    };
+    }
+    account_hub::emit_accounts_changed(&app);
+    let saved = state.current_settings();
+    let enabled = saved.quota_auto_continue_enabled;
     state
         .quota_auto_continue
         .activate_cached_observation(enabled, Utc::now());
@@ -77,8 +94,9 @@ pub(crate) async fn test_quota_auto_continue(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
 ) -> Result<QuotaAutoContinueStatus, String> {
-    let state = account_hub::resolve(window.app_handle(), &state, account_id.as_deref())?;
     require_window_label(&window, SETTINGS_WINDOW_LABEL)?;
+    let state = account_hub::resolve(window.app_handle(), &state, account_id.as_deref())?;
+    state.managed_account()?;
     let _guard = state
         .quota_auto_continue
         .execution_guard()

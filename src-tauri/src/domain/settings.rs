@@ -31,6 +31,12 @@ pub struct NotificationSettings {
     #[serde(default = "enabled_by_default")]
     pub reset_credit_enabled: bool,
     #[serde(default = "enabled_by_default")]
+    pub reset_credit_expiry_enabled: bool,
+    #[serde(default = "default_expiry_days")]
+    pub reset_credit_expiry_days: u8,
+    #[serde(default = "default_expiry_repeat_hours")]
+    pub reset_credit_expiry_repeat_hours: u16,
+    #[serde(default = "enabled_by_default")]
     pub extra_credit_enabled: bool,
     #[serde(default = "enabled_by_default")]
     pub connection_enabled: bool,
@@ -43,6 +49,14 @@ fn enabled_by_default() -> bool {
     true
 }
 
+fn default_expiry_days() -> u8 {
+    3
+}
+
+fn default_expiry_repeat_hours() -> u16 {
+    24
+}
+
 impl Default for NotificationSettings {
     fn default() -> Self {
         Self {
@@ -53,6 +67,9 @@ impl Default for NotificationSettings {
             pace_deficit_threshold_percent: 10,
             reset_enabled: true,
             reset_credit_enabled: true,
+            reset_credit_expiry_enabled: true,
+            reset_credit_expiry_days: default_expiry_days(),
+            reset_credit_expiry_repeat_hours: default_expiry_repeat_hours(),
             extra_credit_enabled: true,
             connection_enabled: true,
             quiet_hours_enabled: false,
@@ -66,6 +83,12 @@ impl NotificationSettings {
     pub fn normalized(mut self) -> Self {
         self.low_quota_threshold_percent = self.low_quota_threshold_percent.min(100);
         self.pace_deficit_threshold_percent = self.pace_deficit_threshold_percent.min(100);
+        self.reset_credit_expiry_days = self.reset_credit_expiry_days.clamp(1, 30);
+        self.reset_credit_expiry_repeat_hours = match self.reset_credit_expiry_repeat_hours {
+            0..=23 => self.reset_credit_expiry_repeat_hours,
+            hours if hours <= 720 && hours.is_multiple_of(24) => hours,
+            _ => default_expiry_repeat_hours(),
+        };
         if !valid_local_time(&self.quiet_hours_start) {
             self.quiet_hours_start = "22:00".to_owned();
         }
