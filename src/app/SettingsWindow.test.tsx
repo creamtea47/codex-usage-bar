@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SettingsWindow from './SettingsWindow';
@@ -8,6 +8,10 @@ import { type AppUpdateInfo } from '@/contracts/updates';
 import { type NotificationEnableResult, type Settings } from '@/contracts/settings';
 import { type QuotaAutoContinueStatus } from '@/contracts/continuation';
 import { type UsageHistoryResponse } from '@/contracts/history';
+
+// A full MUI render and the subsequent locale change can take over a second
+// on Intel macOS runners. Queries still resolve as soon as the UI is ready.
+configure({ asyncUtilTimeout: 5_000 });
 
 const bridgeMocks = vi.hoisted(() => ({
   getDashboard: vi.fn(),
@@ -233,7 +237,8 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-describe('SettingsWindow', () => {
+// The longer permission and confirmation flows can take 14 s on a shared runner.
+describe('SettingsWindow', { timeout: 30_000 }, () => {
   it.each([
     ['light', 'light'],
     ['dark', 'dark'],

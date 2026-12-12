@@ -213,7 +213,7 @@ function renderPage(options: RenderOptions = {}) {
 // The dialog shell opens before the lazy date controls are ready. A cold
 // import can take longer than Testing Library's default second on CI.
 function findApplyButton() {
-  return screen.findByRole('button', { name: 'Apply' }, { timeout: 5_000 });
+  return screen.findByRole('button', { name: 'Apply' }, { timeout: 10_000 });
 }
 
 describe('TrendsPage', () => {
