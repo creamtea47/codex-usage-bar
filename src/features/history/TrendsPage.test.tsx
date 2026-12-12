@@ -210,6 +210,12 @@ function renderPage(options: RenderOptions = {}) {
   return { getUsageHistory, onSetHistoryEnabled, onClearUsageHistory, unmount: view.unmount };
 }
 
+// The dialog shell opens before the lazy date controls are ready. A cold
+// import can take longer than Testing Library's default second on CI.
+function findApplyButton() {
+  return screen.findByRole('button', { name: 'Apply' }, { timeout: 5_000 });
+}
+
 describe('TrendsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -347,7 +353,7 @@ describe('TrendsPage', () => {
     fireEvent.click(trigger);
     const dialog = await screen.findByRole('dialog', { name: 'Custom date range' });
     expect(dialog.getAttribute('aria-describedby')).toBeTruthy();
-    await screen.findByRole('button', { name: 'Apply' });
+    await findApplyButton();
     expect(getUsageHistory).toHaveBeenCalledTimes(1);
 
     const start = document.getElementById('custom-history-start-date') as HTMLInputElement;
@@ -370,7 +376,7 @@ describe('TrendsPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Custom range' }));
     expect(await screen.findByRole('dialog', { name: 'Custom date range' })).toBeTruthy();
-    await screen.findByRole('button', { name: 'Apply' });
+    await findApplyButton();
     expect((document.getElementById('custom-history-start-date') as HTMLInputElement).value).toBe(
       '01/10/2030',
     );
@@ -386,7 +392,7 @@ describe('TrendsPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
     await screen.findByRole('dialog', { name: 'Custom date range' });
-    fireEvent.click(await screen.findByRole('button', { name: 'Apply' }));
+    fireEvent.click(await findApplyButton());
 
     await waitFor(() => {
       const request = getUsageHistory.mock.calls.at(-1)?.[0];
@@ -403,7 +409,7 @@ describe('TrendsPage', () => {
     await screen.findByText('No history yet');
 
     fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
-    await screen.findByRole('button', { name: 'Apply' });
+    await findApplyButton();
     const start = document.getElementById('custom-history-start-date') as HTMLInputElement;
     fireEvent.change(start, { target: { value: '01/20/2030' } });
 
@@ -417,7 +423,7 @@ describe('TrendsPage', () => {
     renderPage({ getUsageHistory, now: () => new Date(2030, 0, 31, 12, 0) });
     await screen.findByText('No history yet');
     fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
-    await screen.findByRole('button', { name: 'Apply' });
+    await findApplyButton();
 
     const start = document.getElementById('custom-history-start-date') as HTMLInputElement;
     const end = document.getElementById('custom-history-end-date') as HTMLInputElement;
