@@ -1,6 +1,6 @@
 import { updateApi } from '@/features/updates/updateApi';
 import { continuationApi } from '@/features/continuation/continuationApi';
-import { settingsApi } from '@/features/settings/settingsApi';
+import { settingsApi, type SettingsDestination } from '@/features/settings/settingsApi';
 import { useEffect, useState } from 'react';
 
 import { type QuotaAutoContinueStatus } from '@/contracts/continuation';
@@ -12,7 +12,7 @@ type SettingsLoadState = 'loading' | 'ready' | 'error';
 
 export function useSettingsWindowData(
   selectedId: string | null,
-  onNavigate: (section: 'about') => void,
+  onNavigate: (section: SettingsDestination) => void,
   setFeedback: (value: Feedback) => void,
 ) {
   const [autostart, setAutostart] = useState(false);

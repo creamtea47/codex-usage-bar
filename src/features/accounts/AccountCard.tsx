@@ -134,11 +134,19 @@ export function AccountCard({
       variant="outlined"
       component="article"
       aria-label={title}
-      sx={{ height: '100%', display: 'flex', flexDirection: 'column', minWidth: 0 }}
+      sx={{
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        minWidth: 0,
+        borderColor: selected ? 'primary.main' : 'divider',
+      }}
     >
       <CardHeader
         avatar={
-          <Avatar sx={{ bgcolor: 'primary.main', color: 'primary.contrastText' }}>
+          <Avatar
+            sx={{ bgcolor: 'action.selected', color: 'primary.main', width: 34, height: 34, fontSize: 16 }}
+          >
             {title[0]?.toUpperCase()}
           </Avatar>
         }
@@ -170,7 +178,7 @@ export function AccountCard({
         slotProps={{ content: { sx: { minWidth: 0 } }, action: { sx: { alignSelf: 'center', m: 0 } } }}
       />
       <CardContent sx={{ pt: 0 }}>
-        <Stack spacing={2}>
+        <Stack spacing={1.5}>
           {(selected || codexMatched || issue || stale) && (
             <Stack direction="row" sx={{ gap: 0.75, flexWrap: 'wrap' }}>
               {selected && <Chip size="small" variant="outlined" label={t('feature.accountUi.viewing')} />}
@@ -184,9 +192,10 @@ export function AccountCard({
                 />
               )}
               {issue && (
-                <Tooltip title={issue}>
+                <Tooltip title={issue} describeChild>
                   <Chip
                     size="small"
+                    tabIndex={0}
                     color="warning"
                     label={t(
                       account.authStatus !== 'ready'
@@ -261,7 +270,7 @@ export function AccountCard({
                 return (
                   <Stack key={quota.id} spacing={0.75}>
                     <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
-                      <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                      <Typography noWrap variant="body2" title={label} sx={{ fontWeight: 600 }}>
                         {label}
                       </Typography>
                       <Typography variant="subtitle2" color={`${color}.main`}>
@@ -270,6 +279,7 @@ export function AccountCard({
                     </Stack>
                     <LinearProgress
                       variant="determinate"
+                      sx={{ borderRadius: 999, height: 8, '& .MuiLinearProgress-bar': { borderRadius: 999 } }}
                       value={quota.remainingPercent}
                       color={color}
                       aria-label={`${label}: ${quota.remainingPercent}%`}
@@ -283,7 +293,9 @@ export function AccountCard({
               })
             : !(account.dashboard.extraCredits ?? details?.extraCredits) && (
                 <Typography variant="body2" color="text.secondary">
-                  {t('feature.accountUi.noQuotas')}
+                  {account.dashboard.status === 'loading' && account.enabled
+                    ? t('feature.compact.loadingUsage')
+                    : t('feature.accountUi.noQuotas')}
                 </Typography>
               )}
           {Number.isFinite(subscriptionEnd) && (
@@ -475,7 +487,6 @@ export function AccountCard({
           label={t('feature.accountUi.monitor')}
           control={
             <Switch
-              size="small"
               checked={account.enabled}
               disabled={busy}
               onChange={(_, enabled) => void run(() => accountActions.update({ ...account, enabled }))}

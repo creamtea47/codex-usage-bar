@@ -29,6 +29,10 @@ export interface NotificationSettings {
   paceDeficitThresholdPercent: number;
   resetEnabled: boolean;
   resetCreditEnabled: boolean;
+  resetCreditExpiryEnabled: boolean;
+  resetCreditExpiryDays: number;
+  /** Zero means one alert per expiry. Otherwise use 1–23 hours or 1–30 whole days. */
+  resetCreditExpiryRepeatHours: number;
   extraCreditEnabled: boolean;
   connectionEnabled: boolean;
   quietHoursEnabled: boolean;

@@ -5,16 +5,17 @@ import { historyApi } from '@/features/history/historyApi';
 import { settingsApi } from '@/features/settings/settingsApi';
 import type { UsageHistoryRequest } from '@/contracts/history';
 import AccountsPage from '@/features/accounts/AccountsPage';
+import { AccountLookupStatus } from '@/features/accounts/AccountLookupStatus';
 import { AccountSelector } from '@/features/accounts/AccountSelector';
 import { useAccounts } from '@/features/accounts/accountStore';
+import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
-import LoopRoundedIcon from '@mui/icons-material/LoopRounded';
+import LinkRoundedIcon from '@mui/icons-material/LinkRounded';
 import NotificationsOutlinedIcon from '@mui/icons-material/NotificationsOutlined';
-import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
+import DesktopWindowsOutlinedIcon from '@mui/icons-material/DesktopWindowsOutlined';
 import QueryStatsRoundedIcon from '@mui/icons-material/QueryStatsRounded';
 import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
-import RocketLaunchOutlinedIcon from '@mui/icons-material/RocketLaunchOutlined';
-import SettingsSuggestOutlinedIcon from '@mui/icons-material/SettingsSuggestOutlined';
+import PowerSettingsNewRoundedIcon from '@mui/icons-material/PowerSettingsNewRounded';
 import {
   Alert,
   Box,
@@ -29,14 +30,10 @@ import {
   Snackbar,
   Stack,
   ThemeProvider,
-  Toolbar,
-  Typography,
   useMediaQuery,
 } from '@mui/material';
-import { getCurrentWindow } from '@/platform/desktop';
-import { writeText } from '@/platform/desktop';
-import { openUrl } from '@/platform/desktop';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { getCurrentWindow, writeText, openUrl } from '@/platform/desktop';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { resolveSupportedLanguage } from '@/shared/i18n/i18n';
@@ -63,7 +60,7 @@ type SettingsSection =
   | 'quota-auto-continue'
   | 'startup'
   | 'about';
-const drawerWidth = 208;
+const drawerWidth = { xs: 158, sm: 158, md: 184 };
 const navigation: Array<{
   id: SettingsSection;
   labelKey:
@@ -77,8 +74,8 @@ const navigation: Array<{
     | 'settings.nav.about';
   icon: React.ReactElement;
 }> = [
-  { id: 'accounts', labelKey: 'feature.accounts', icon: <InfoOutlinedIcon fontSize="small" /> },
-  { id: 'display', labelKey: 'settings.nav.display', icon: <PaletteOutlinedIcon fontSize="small" /> },
+  { id: 'accounts', labelKey: 'feature.accounts', icon: <PersonOutlineRoundedIcon fontSize="small" /> },
+  { id: 'display', labelKey: 'settings.nav.display', icon: <DesktopWindowsOutlinedIcon fontSize="small" /> },
   { id: 'data', labelKey: 'settings.nav.data', icon: <RefreshRoundedIcon fontSize="small" /> },
   {
     id: 'notifications',
@@ -89,15 +86,16 @@ const navigation: Array<{
   {
     id: 'quota-auto-continue',
     labelKey: 'settings.nav.quotaAutoContinue',
-    icon: <LoopRoundedIcon fontSize="small" />,
+    icon: <LinkRoundedIcon fontSize="small" />,
   },
-  { id: 'startup', labelKey: 'settings.nav.startup', icon: <RocketLaunchOutlinedIcon fontSize="small" /> },
+  { id: 'startup', labelKey: 'settings.nav.startup', icon: <PowerSettingsNewRoundedIcon fontSize="small" /> },
   { id: 'about', labelKey: 'settings.nav.about', icon: <InfoOutlinedIcon fontSize="small" /> },
 ];
 
 /** Independent settings window; all sensitive operations remain in label-gated Rust commands. */
 export default function SettingsWindow() {
-  const { selectedId } = useAccounts();
+  const { selectedId, accounts, loadState } = useAccounts();
+  const hasAccount = loadState === 'ready' && accounts.some((account) => account.id === selectedId);
   const getHistory = useCallback(
     (request: UsageHistoryRequest) => historyApi.getUsageHistory(request, selectedId),
     [selectedId],
@@ -107,9 +105,14 @@ export default function SettingsWindow() {
     [selectedId],
   );
   const { t, i18n } = useTranslation();
-  const [activeSection, setActiveSection] = useState<SettingsSection>(() =>
-    window.location.hash === '#about' ? 'about' : 'display',
-  );
+  const [activeSection, setActiveSection] = useState<SettingsSection>(() => {
+    const section = window.location.hash.slice(1);
+    return section === 'about' || section === 'accounts' ? section : 'display';
+  });
+  const content = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (content.current) content.current.scrollTop = 0;
+  }, [activeSection]);
   const [isChangingAutostart, setIsChangingAutostart] = useState(false);
   const [isSendingTestNotification, setIsSendingTestNotification] = useState(false);
   const [isCopyingDiagnostics, setIsCopyingDiagnostics] = useState(false);
@@ -230,67 +233,81 @@ export default function SettingsWindow() {
               boxSizing: 'border-box',
               borderRight: 1,
               borderColor: 'divider',
-              bgcolor: 'background.paper',
+              bgcolor: 'background.default',
             },
           }}
         >
-          <Toolbar sx={{ minHeight: 72, px: 2, flexShrink: 0 }}>
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0 }}>
-              <SettingsSuggestOutlinedIcon color="primary" />
-              <Box sx={{ minWidth: 0 }}>
-                <Typography variant="subtitle2" noWrap sx={{ fontWeight: 800 }}>
-                  CodexUsageBar
-                </Typography>
-                <Typography variant="caption" color="text.secondary" noWrap>
-                  {t('settings.title')}
-                </Typography>
-              </Box>
-            </Stack>
-          </Toolbar>
-          <Divider />
           <List
+            component="nav"
             aria-label={t('settings.navigationAria')}
             disablePadding
-            sx={{ px: 1, py: 1, flex: 1, minHeight: 0, overflowY: 'auto' }}
+            sx={{ px: 1, py: 1.5, flex: 1, minHeight: 0, overflowY: 'auto' }}
           >
             {navigation.map((item) => {
               const label = t(item.labelKey);
               return (
                 <ListItemButton
                   key={item.id}
+                  aria-current={activeSection === item.id ? 'page' : undefined}
                   selected={activeSection === item.id}
                   onClick={() => setActiveSection(item.id)}
-                  sx={{ borderRadius: 1.5, mb: 0.5 }}
+                  sx={{
+                    borderRadius: '8px',
+                    mb: 0.25,
+                    minHeight: 39,
+                    px: 1.25,
+                    py: 0.5,
+                    '&.Mui-selected': {
+                      bgcolor: 'action.selected',
+                      color: activeTheme === 'dark' ? 'primary.main' : 'primary.dark',
+                      '&:hover': { bgcolor: 'action.selected' },
+                    },
+                  }}
                 >
-                  <ListItemIcon sx={{ minWidth: 34 }}>{item.icon}</ListItemIcon>
+                  <ListItemIcon sx={{ minWidth: 29, color: 'inherit' }}>{item.icon}</ListItemIcon>
                   <ListItemText
                     primary={label}
                     slotProps={{
-                      primary: { sx: { fontSize: 14, fontWeight: activeSection === item.id ? 700 : 500 } },
+                      primary: {
+                        sx: {
+                          fontSize: 13,
+                          lineHeight: 1.35,
+                          fontWeight: activeSection === item.id ? 700 : 500,
+                        },
+                      },
                     }}
                   />
                 </ListItemButton>
               );
             })}
           </List>
-          <Divider />
-          <Box component="section" aria-label={t('feature.selected')} sx={{ p: 1.5, flexShrink: 0 }}>
-            <AccountSelector sidebar />
-          </Box>
+          {accounts.length > 0 && (
+            <>
+              <Divider />
+              <Box
+                component="section"
+                aria-label={t('feature.selected')}
+                sx={{ px: 1.25, py: 2, flexShrink: 0 }}
+              >
+                <AccountSelector sidebar />
+              </Box>
+            </>
+          )}
         </Drawer>
 
         <Box
           component="section"
+          ref={content}
           aria-label={t('settings.contentAria')}
-          sx={{ flex: 1, minWidth: 0, overflow: 'auto', bgcolor: 'background.default' }}
+          sx={{ flex: 1, minWidth: 0, overflow: 'auto', bgcolor: 'background.paper' }}
         >
           <Box
             sx={{
               width: '100%',
               maxWidth: activeSection === 'trends' ? 980 : activeSection === 'accounts' ? 1000 : 680,
               mx: 'auto',
-              px: { xs: 2, sm: activeSection === 'accounts' ? 3 : 4 },
-              py: 4,
+              px: { xs: 2.5, md: 3.5 },
+              py: { xs: 2.5, md: 3 },
             }}
           >
             {settingsLoadState === 'loading' && <LinearProgress sx={{ mb: 2 }} />}
@@ -330,7 +347,15 @@ export default function SettingsWindow() {
               />
             )}
 
-            {settingsLoadState === 'ready' && (
+            {!hasAccount && (activeSection === 'trends' || activeSection === 'quota-auto-continue') && (
+              <Stack spacing={2}>
+                <Box component="h1" sx={{ typography: 'h5', fontWeight: 800, m: 0 }}>
+                  {t(activeSection === 'trends' ? 'trends.title' : 'settings.quotaAutoContinue.title')}
+                </Box>
+                <AccountLookupStatus openAccounts={() => setActiveSection('accounts')} />
+              </Stack>
+            )}
+            {settingsLoadState === 'ready' && hasAccount && (
               <TrendsErrorBoundary
                 active={activeSection === 'trends'}
                 recoveryRevision={trendsOperationRevision}
@@ -349,7 +374,7 @@ export default function SettingsWindow() {
               </TrendsErrorBoundary>
             )}
 
-            {activeSection === 'quota-auto-continue' && (
+            {activeSection === 'quota-auto-continue' && hasAccount && (
               <QuotaAutoContinuePage
                 key={selectedId ?? 'legacy'}
                 enabled={settings.quotaAutoContinueEnabled}

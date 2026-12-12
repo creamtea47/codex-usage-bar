@@ -19,11 +19,13 @@ describe('settingsApi', () => {
       faultCode: 'trends-render-failed',
     });
   });
-  it('maps the default and about settings destinations to the constrained command', async () => {
+  it('maps the default, accounts and about settings destinations to the constrained command', async () => {
     await settingsApi.openSettingsWindow();
     await settingsApi.openSettingsWindow('about');
+    await settingsApi.openSettingsWindow('accounts');
 
     expect(tauriMocks.invoke).toHaveBeenNthCalledWith(1, 'open_settings_window', { section: undefined });
     expect(tauriMocks.invoke).toHaveBeenNthCalledWith(2, 'open_settings_window', { section: 'about' });
+    expect(tauriMocks.invoke).toHaveBeenNthCalledWith(3, 'open_settings_window', { section: 'accounts' });
   });
 });

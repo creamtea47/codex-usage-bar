@@ -1,4 +1,4 @@
-import AccountCircleOutlinedIcon from '@mui/icons-material/AccountCircleOutlined';
+import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
 import {
   Alert,
   Box,
@@ -120,7 +120,7 @@ export function AccountSwitcher() {
             disabled={busy || data.accounts.length < 2}
             onClick={(e) => setAnchor(e.currentTarget)}
           >
-            <AccountCircleOutlinedIcon fontSize="small" />
+            <PersonOutlineRoundedIcon fontSize="small" />
           </IconButton>
         </span>
       </Tooltip>

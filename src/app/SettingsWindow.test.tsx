@@ -39,6 +39,11 @@ const bridgeMocks = vi.hoisted(() => ({
   listenForQuotaAutoContinue: vi.fn(),
 }));
 
+const accountMocks = vi.hoisted(() => ({ useAccounts: vi.fn(), refreshAccounts: vi.fn() }));
+vi.mock('@/features/accounts/accountStore', () => ({
+  ...accountMocks,
+  currentAccountId: () => accountMocks.useAccounts().selectedId,
+}));
 const openerMocks = vi.hoisted(() => ({ openUrl: vi.fn() }));
 const clipboardMocks = vi.hoisted(() => ({ writeText: vi.fn() }));
 const windowMocks = vi.hoisted(() => ({ setBackgroundColor: vi.fn(), setTheme: vi.fn() }));
@@ -207,6 +212,12 @@ beforeEach(async () => {
   vi.spyOn(window.navigator, 'language', 'get').mockReturnValue('zh-CN');
   vi.spyOn(window.navigator, 'languages', 'get').mockReturnValue(['zh-CN']);
   installMatchMedia();
+  accountMocks.useAccounts.mockReturnValue({
+    loadState: 'ready',
+    selectedId: 'test',
+    accounts: [{ id: 'test', label: 'Demo', enabled: true, model: null, dashboard: { planLabel: 'plus' } }],
+  });
+  accountMocks.refreshAccounts.mockResolvedValue(undefined);
   await resetTestLanguage('zh-CN');
 });
 
@@ -230,7 +241,7 @@ describe('SettingsWindow', () => {
     await renderLoaded({ ...zhSettings, theme });
 
     await waitFor(() => expect(windowMocks.setTheme).toHaveBeenLastCalledWith(expectedTheme));
-    expect(windowMocks.setBackgroundColor).toHaveBeenLastCalledWith(theme === 'dark' ? '#1b1f24' : '#fbfcff');
+    expect(windowMocks.setBackgroundColor).toHaveBeenLastCalledWith(theme === 'dark' ? '#1b2120' : '#ffffff');
   });
 
   it('leaves the native title bar in automatic mode when following the system theme', async () => {
@@ -243,7 +254,7 @@ describe('SettingsWindow', () => {
   it('provides eight ordered sidebar categories and keeps data settings focused on refresh and privacy', async () => {
     await renderLoaded();
 
-    expect(screen.getByRole('button', { name: '显示' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '显示' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('button', { name: '数据与刷新' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '通知' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '趋势' })).toBeTruthy();
@@ -277,6 +288,32 @@ describe('SettingsWindow', () => {
     expect(screen.getByRole('switch', { name: '关闭时最小化到托盘' })).toBeTruthy();
   });
 
+  it('keeps account actions unavailable while loading and directs empty accounts to import', async () => {
+    accountMocks.useAccounts.mockReturnValue({ loadState: 'loading', selectedId: null, accounts: [] });
+    const view = await renderLoaded();
+    fireEvent.click(screen.getByRole('button', { name: '趋势' }));
+    expect(screen.getByRole('progressbar', { name: '正在加载账号…' })).toBeTruthy();
+    expect(bridgeMocks.getUsageHistory).not.toHaveBeenCalled();
+    accountMocks.useAccounts.mockReturnValue({ loadState: 'ready', selectedId: null, accounts: [] });
+    view.rerender(<SettingsWindow />);
+    expect(screen.queryByRole('button', { name: '清除历史' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '额度自动接续' }));
+    expect(screen.queryByRole('button', { name: '立即测试' })).toBeNull();
+    expect(screen.queryByRole('switch', { name: '启用额度自动接续' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '打开账号管理' }));
+    expect(await screen.findByRole('heading', { name: '账号管理' })).toBeTruthy();
+  });
+
+  it('shows retry instead of empty or destructive actions when account loading fails', async () => {
+    accountMocks.useAccounts.mockReturnValue({ loadState: 'error', selectedId: null, accounts: [] });
+    await renderLoaded();
+    fireEvent.click(screen.getByRole('button', { name: '趋势' }));
+    expect(screen.getByText('无法加载账号列表。')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    expect(accountMocks.refreshAccounts).toHaveBeenCalledTimes(1);
+    expect(bridgeMocks.getUsageHistory).not.toHaveBeenCalled();
+  });
+
   it('requires confirmation before enabling or manually testing quota auto-continuation', async () => {
     await renderLoaded();
     fireEvent.click(screen.getByRole('button', { name: '额度自动接续' }));
@@ -296,7 +333,7 @@ describe('SettingsWindow', () => {
 
     fireEvent.click(screen.getByRole('switch', { name: '启用额度自动接续' }));
     fireEvent.click(await screen.findByRole('button', { name: '确认发送' }));
-    await waitFor(() => expect(bridgeMocks.setQuotaAutoContinueEnabled).toHaveBeenCalledWith(true, null));
+    await waitFor(() => expect(bridgeMocks.setQuotaAutoContinueEnabled).toHaveBeenCalledWith(true, 'test'));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
     fireEvent.click(screen.getByRole('button', { name: '立即测试' }));
@@ -461,7 +498,7 @@ describe('SettingsWindow', () => {
     ).toBeGreaterThan(0);
     const alwaysOnTop = screen.getByRole('switch', { name: /始终置顶|Always on top/ });
     expect((alwaysOnTop as HTMLInputElement).disabled).toBe(true);
-    fireEvent.click(alwaysOnTop);
+    await act(async () => alwaysOnTop.click());
     expect(bridgeMocks.saveSettings).not.toHaveBeenCalled();
   });
 
@@ -544,6 +581,7 @@ describe('SettingsWindow', () => {
     fireEvent.click(screen.getByRole('button', { name: '通知' }));
 
     const notificationsEnabled = await screen.findByRole('switch', { name: '启用系统通知' });
+    fireEvent.click(screen.getByRole('button', { name: '额度与到账提醒' }));
     const lowQuotaEnabled = screen.getByRole('switch', { name: '低额度提醒' });
     act(() => {
       notificationsEnabled.click();
@@ -573,6 +611,7 @@ describe('SettingsWindow', () => {
     expect(document.documentElement.lang).toBe('en');
 
     fireEvent.click(screen.getByRole('button', { name: 'Notifications' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Quota and credit alerts' }));
     expect(await screen.findByRole('switch', { name: 'Reset-credit arrival alert' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Display' }));
 
@@ -616,6 +655,7 @@ describe('SettingsWindow', () => {
     await renderLoaded();
     fireEvent.click(screen.getByRole('button', { name: '通知' }));
 
+    fireEvent.click(screen.getByRole('button', { name: '额度与到账提醒' }));
     expect((screen.getByRole('spinbutton', { name: '低额度阈值 (%)' }) as HTMLInputElement).value).toBe('20');
     expect(
       (screen.getByRole('spinbutton', { name: '落后建议进度（百分点）' }) as HTMLInputElement).value,
@@ -788,7 +828,7 @@ describe('SettingsWindow', () => {
 
     expect(await screen.findByRole('heading', { name: '用量趋势' }, { timeout: 5_000 })).toBeTruthy();
     await waitFor(() =>
-      expect(bridgeMocks.getUsageHistory).toHaveBeenCalledWith({ kind: 'preset', preset: '24h' }, null),
+      expect(bridgeMocks.getUsageHistory).toHaveBeenCalledWith({ kind: 'preset', preset: '24h' }, 'test'),
     );
     expect(bridgeMocks.getDashboard).not.toHaveBeenCalled();
   });
@@ -1103,6 +1143,29 @@ describe('SettingsWindow', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '下载并安装' }));
     await waitFor(() => expect(bridgeMocks.installAppUpdate).toHaveBeenCalledTimes(1));
+  });
+
+  it('routes an empty account list to Accounts on initial launch and later navigation events', async () => {
+    prepareBridge();
+    accountMocks.useAccounts.mockReturnValue({ loadState: 'ready', selectedId: null, accounts: [] });
+    let navigate!: (section: 'accounts') => void;
+    bridgeMocks.listenForSettingsNavigation.mockImplementation(async (handler) => {
+      navigate = handler;
+      return () => undefined;
+    });
+    const url = window.location.href;
+    window.history.replaceState(null, '', '#accounts');
+    try {
+      render(<SettingsWindow />);
+      expect(await screen.findByRole('heading', { name: '账号管理' })).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: '显示' }));
+      await screen.findByRole('heading', { name: '显示' });
+      await act(async () => navigate('accounts'));
+      expect(screen.getByRole('heading', { name: '账号管理' })).toBeTruthy();
+      expect(screen.queryByRole('dialog')).toBeNull();
+    } finally {
+      window.history.replaceState(null, '', url);
+    }
   });
 
   it('opens the available-update dialog when the main card navigates to updates', async () => {

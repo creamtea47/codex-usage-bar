@@ -1,15 +1,14 @@
+import { SwitchRow } from '@/shared/SwitchRow';
 import { LightweightSettings } from './LightweightSettings';
 import {
   Box,
   Divider,
   FormControl,
-  FormControlLabel,
   InputLabel,
   MenuItem,
   Paper,
   Select,
   Stack,
-  Switch,
   Typography,
 } from '@mui/material';
 import { useTranslation } from 'react-i18next';
@@ -33,7 +32,7 @@ export function DisplaySettings({
 }: Props) {
   const { t } = useTranslation();
   return (
-    <Stack spacing={2.5}>
+    <Stack spacing={2}>
       <Box>
         <Typography component="h1" variant="h5" sx={{ fontWeight: 800 }}>
           {t('settings.display.title')}
@@ -43,38 +42,25 @@ export function DisplaySettings({
         </Typography>
       </Box>
       <Paper variant="outlined" sx={{ p: 2 }}>
-        <Stack spacing={0.5}>
-          <FormControlLabel
-            control={
-              <Switch
-                checked={settings.alwaysOnTop}
-                disabled={settingsControlsDisabled}
-                onChange={(event) => void updateSettings({ alwaysOnTop: event.target.checked })}
-              />
-            }
+        <Stack spacing={1.5} divider={<Divider />}>
+          <SwitchRow
             label={t('settings.display.alwaysOnTop')}
+            detail={t('settings.display.alwaysOnTopDescription')}
+            checked={settings.alwaysOnTop}
+            disabled={settingsControlsDisabled}
+            onChange={(enabled) => void updateSettings({ alwaysOnTop: enabled })}
           />
-          <Typography variant="caption" color="text.secondary" sx={{ pl: 4 }}>
-            {t('settings.display.alwaysOnTopDescription')}
-          </Typography>
-          <Divider sx={{ my: 1 }} />
-          <FormControlLabel
-            control={
-              <Switch
-                checked={settings.lockPosition}
-                disabled={settingsControlsDisabled}
-                onChange={(event) => void updateSettings({ lockPosition: event.target.checked })}
-              />
-            }
+          <SwitchRow
             label={t('settings.display.lockPosition')}
+            detail={t('settings.display.lockPositionDescription')}
+            checked={settings.lockPosition}
+            disabled={settingsControlsDisabled}
+            onChange={(enabled) => void updateSettings({ lockPosition: enabled })}
           />
-          <Typography variant="caption" color="text.secondary" sx={{ pl: 4 }}>
-            {t('settings.display.lockPositionDescription')}
-          </Typography>
         </Stack>
       </Paper>
       <Paper variant="outlined" sx={{ p: 2 }}>
-        <Stack spacing={2}>
+        <Stack direction="row" spacing={1.5}>
           <FormControl fullWidth size="small" disabled={settingsControlsDisabled}>
             <InputLabel id="theme-label">{t('settings.display.theme')}</InputLabel>
             <Select

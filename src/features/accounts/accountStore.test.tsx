@@ -45,3 +45,17 @@ it('keeps the new account selection when the previous read returns last', async 
   await oldRead;
   expect(currentAccountId()).toBe('new');
 });
+
+it('retains the last selection after lookup failure and distinguishes it from an empty result', async () => {
+  invoke.mockResolvedValueOnce({ selectedId: 'retained', accounts: [] });
+  const { result } = renderHook(useAccounts);
+  await act(async () => {});
+  expect(result.current).toMatchObject({ selectedId: 'retained', loadState: 'ready' });
+  invoke.mockRejectedValueOnce(new Error('localBridge'));
+  await act(async () => {
+    await expect(refreshAccounts()).rejects.toThrow('localBridge');
+  });
+  expect(result.current).toMatchObject({ selectedId: 'retained', loadState: 'error' });
+  await act(refreshAccounts);
+  expect(result.current).toEqual({ selectedId: null, accounts: [], loadState: 'ready' });
+});

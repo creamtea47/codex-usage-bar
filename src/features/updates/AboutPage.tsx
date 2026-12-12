@@ -1,20 +1,11 @@
+import { SwitchRow } from '@/shared/SwitchRow';
 import type { Settings } from '@/contracts/settings';
 import type { usePreferences } from '@/features/settings/usePreferences';
 import BugReportOutlinedIcon from '@mui/icons-material/BugReportOutlined';
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
 import LaunchRoundedIcon from '@mui/icons-material/LaunchRounded';
 import SystemUpdateAltRoundedIcon from '@mui/icons-material/SystemUpdateAltRounded';
-import {
-  Alert,
-  Box,
-  Button,
-  CircularProgress,
-  FormControlLabel,
-  Paper,
-  Stack,
-  Switch,
-  Typography,
-} from '@mui/material';
+import { Alert, Box, Button, CircularProgress, Paper, Stack, Typography } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 
 import { formatDateTime } from '@/shared/format';
@@ -60,7 +51,7 @@ export function AboutPage({
 }: Props) {
   const { t } = useTranslation();
   return (
-    <Stack spacing={2.5}>
+    <Stack spacing={2}>
       <Box>
         <Typography component="h1" variant="h5" sx={{ fontWeight: 800 }}>
           {t('settings.about.title')}
@@ -79,19 +70,13 @@ export function AboutPage({
               version: updateInfo?.currentVersion ?? t('common.unavailable'),
             })}
           </Typography>
-          <FormControlLabel
-            control={
-              <Switch
-                checked={settings.autoCheckUpdates}
-                disabled={settingsControlsDisabled}
-                onChange={(event) => void updateSettings({ autoCheckUpdates: event.target.checked })}
-              />
-            }
+          <SwitchRow
             label={t('settings.about.autoCheck')}
+            detail={t('settings.about.autoCheckDescription')}
+            checked={settings.autoCheckUpdates}
+            disabled={settingsControlsDisabled}
+            onChange={(enabled) => void updateSettings({ autoCheckUpdates: enabled })}
           />
-          <Typography variant="caption" color="text.secondary" sx={{ pl: 4 }}>
-            {t('settings.about.autoCheckDescription')}
-          </Typography>
           {updateInfo?.checkedAt && (
             <Typography variant="caption" color="text.secondary">
               {t('settings.about.lastChecked', { date: formatDateTime(updateInfo.checkedAt, language) })}
@@ -110,7 +95,7 @@ export function AboutPage({
               {t('settings.about.updateAvailable', { version: updateInfo.latestVersion })}
             </Alert>
           )}
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: 'flex-start' }}>
+          <Stack direction="row" sx={{ alignItems: 'flex-start', flexWrap: 'wrap', gap: 1 }}>
             <Button
               disabled={isCheckingUpdate}
               startIcon={
@@ -144,7 +129,7 @@ export function AboutPage({
           <Typography variant="body2" color="text.secondary">
             {t('settings.about.diagnosticsDescription')}
           </Typography>
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+          <Stack direction="row" sx={{ alignItems: 'flex-start', flexWrap: 'wrap', gap: 1 }}>
             <Button
               disabled={isCopyingDiagnostics}
               startIcon={

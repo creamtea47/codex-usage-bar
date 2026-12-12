@@ -86,10 +86,11 @@ export function ResetCreditBadge({
       .map((c) => c.expiresAt)
       .filter((v): v is string => !!v && Number.isFinite(Date.parse(v)))
       .sort((a, b) => Date.parse(a) - Date.parse(b)) ?? [];
-  const next = dated[0];
+  // Expired entries may remain in an otherwise current list until the next refresh.
+  const next = dated.find((date) => Date.parse(date) > now) ?? dated.at(-1);
   const failed = details && details.status !== 'ready';
   const tooltip = (
-    <Stack spacing={0.5}>
+    <Stack spacing={0.5} sx={{ maxHeight: '65vh', overflowY: 'auto' }}>
       <Typography variant="caption">{t('feature.compact.held', { count: available })}</Typography>
       {applicable !== null && (
         <Typography variant="caption">{t('feature.compact.applicable', { count: applicable })}</Typography>
@@ -109,9 +110,10 @@ export function ResetCreditBadge({
               <Typography variant="caption">
                 {t('feature.compact.creditExpiry', {
                   index: index + 1,
-                  date: credit.expiresAt
-                    ? expiryDate(credit.expiresAt, i18n.language, true)
-                    : t('feature.compact.expiryUnknown'),
+                  date:
+                    credit.expiresAt && Number.isFinite(Date.parse(credit.expiresAt))
+                      ? expiryDate(credit.expiresAt, i18n.language, true)
+                      : t('feature.compact.expiryUnknown'),
                 })}
               </Typography>
               {credit.supportedByPlan === false && (
@@ -133,7 +135,7 @@ export function ResetCreditBadge({
     </Stack>
   );
   return (
-    <Stack spacing={0.5} sx={{ alignItems: 'flex-start' }}>
+    <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
       <Tooltip title={tooltip} describeChild>
         <Chip
           tabIndex={0}
@@ -142,6 +144,11 @@ export function ResetCreditBadge({
           label={t('feature.compact.held', { count: available })}
         />
       </Tooltip>
+      {applicable !== null && (
+        <Typography variant="caption" color="text.secondary">
+          {t('feature.compact.applicable', { count: applicable })}
+        </Typography>
+      )}
       {available > 0 && (
         <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
           <Typography variant="caption" color={failed ? 'warning.main' : 'text.secondary'}>

@@ -87,6 +87,9 @@ export function SeriesCard({
   const theme = useTheme();
   const gradientId = `usage-trend-${useId().replace(/:/g, '')}`;
   const chart = useMemo(() => prepareChartData(series.points), [series.points]);
+  const points = useMemo(() => validHistoryPoints(series.points), [series.points]);
+  const activePoint = points[Math.min(cursor, points.length - 1)];
+  const [chartFocused, setChartFocused] = useState(false);
   const label = fallbackWindowLabel(series.fallbackLabel, series.windowSeconds, language, translateAny);
   const current =
     series.currentRemainingPercent === null
@@ -113,19 +116,19 @@ export function SeriesCard({
     >
       <CardContent sx={{ p: 2.25, '&:last-child': { pb: 2.25 } }}>
         <Stack
-          direction={{ xs: 'column', sm: 'row' }}
+          direction={{ xs: 'column', md: 'row' }}
           spacing={1.5}
-          sx={{ justifyContent: 'space-between', alignItems: { xs: 'stretch', sm: 'flex-start' } }}
+          sx={{ justifyContent: 'space-between', alignItems: { xs: 'stretch', md: 'flex-start' } }}
         >
           <Typography variant="h6" sx={{ fontWeight: 800 }}>
             {label}
           </Typography>
-          <Stack direction="row" spacing={3} sx={{ flexShrink: 0 }}>
+          <Stack direction="row" sx={{ gap: 3, flexWrap: 'wrap', flexShrink: 0 }}>
             <Box>
               <Typography variant="caption" color="text.secondary">
                 {translate('trends.current.label')}
               </Typography>
-              <Typography variant="subtitle1" sx={{ fontWeight: 800 }}>
+              <Typography variant="subtitle1" sx={{ fontWeight: 750, color: 'primary.main' }}>
                 {current}
               </Typography>
             </Box>
@@ -149,8 +152,9 @@ export function SeriesCard({
           <Box
             role="group"
             tabIndex={0}
+            onFocus={() => setChartFocused(true)}
+            onBlur={() => setChartFocused(false)}
             onKeyDown={(event) => {
-              const points = validHistoryPoints(series.points);
               if (event.key === 'Escape') setSelection([]);
               if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
                 event.preventDefault();
@@ -158,9 +162,9 @@ export function SeriesCard({
                   Math.max(0, Math.min(points.length - 1, i + (event.key === 'ArrowRight' ? 1 : -1))),
                 );
               }
-              if (event.key === 'Enter' && points[cursor]) {
+              if (event.key === 'Enter' && activePoint) {
                 event.preventDefault();
-                selectPoint(points[cursor].timestamp);
+                selectPoint(activePoint.timestamp);
               }
             }}
             aria-label={translate('trends.chart.aria', { label })}
@@ -198,6 +202,13 @@ export function SeriesCard({
                 />
                 {start !== null && end !== null && (
                   <ReferenceArea x1={start} x2={end} fill={theme.palette.primary.main} fillOpacity={0.15} />
+                )}
+                {chartFocused && activePoint && (
+                  <ReferenceLine
+                    x={activePoint.timestamp}
+                    stroke={theme.palette.text.secondary}
+                    strokeDasharray="3 3"
+                  />
                 )}
                 {selection.map((point, index) => (
                   <ReferenceLine
@@ -287,6 +298,12 @@ export function SeriesCard({
           </Alert>
         )}
 
+        {chartFocused && activePoint && (
+          <Typography component="p" color="primary" variant="body2" aria-live="polite">
+            {formatDateTime(new Date(activePoint.timestamp).toISOString(), language)} ·{' '}
+            {translate('trends.current.value', { percent: activePoint.remainingPercent })}
+          </Typography>
+        )}
         <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
           <Typography variant="caption" color="text.secondary">
             {featureT('feature.rangeHint')}

@@ -241,8 +241,11 @@ describe('TrendsPage', () => {
     ];
     renderPage({ getUsageHistory: async () => precise });
     const chart = await screen.findByRole('group', { name: 'Weekly limit history chart' });
+    fireEvent.focus(chart);
+    expect(screen.getByText(/· 80% remaining$/).getAttribute('aria-live')).toBe('polite');
     fireEvent.keyDown(chart, { key: 'Enter' });
     fireEvent.keyDown(chart, { key: 'ArrowRight' });
+    expect(screen.getByText(/· 70% remaining$/)).toBeTruthy();
     fireEvent.keyDown(chart, { key: 'Enter' });
     await waitFor(() =>
       expect(analyticsMock).toHaveBeenCalledWith(
@@ -299,7 +302,7 @@ describe('TrendsPage', () => {
     };
     const { getUsageHistory } = renderPage({ getUsageHistory: async () => both });
     await screen.findByRole('article', { name: '5-hour limit trend' });
-    fireEvent.click(screen.getByRole('button', { name: 'Weekly limit' }));
+    await act(async () => screen.getByRole('button', { name: 'Weekly limit' }).click());
     expect(screen.getByRole('article', { name: 'Weekly limit trend' })).toBeTruthy();
     expect(screen.queryByRole('article', { name: '5-hour limit trend' })).toBeNull();
     expect(screen.getByRole('button', { name: '24 hours' }).getAttribute('aria-pressed')).toBe('true');
@@ -344,6 +347,7 @@ describe('TrendsPage', () => {
     fireEvent.click(trigger);
     const dialog = await screen.findByRole('dialog', { name: 'Custom date range' });
     expect(dialog.getAttribute('aria-describedby')).toBeTruthy();
+    await screen.findByRole('button', { name: 'Apply' });
     expect(getUsageHistory).toHaveBeenCalledTimes(1);
 
     const start = document.getElementById('custom-history-start-date') as HTMLInputElement;
@@ -366,6 +370,11 @@ describe('TrendsPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Custom range' }));
     expect(await screen.findByRole('dialog', { name: 'Custom date range' })).toBeTruthy();
+    await screen.findByRole('button', { name: 'Apply' });
+    expect((document.getElementById('custom-history-start-date') as HTMLInputElement).value).toBe(
+      '01/10/2030',
+    );
+    expect((document.getElementById('custom-history-end-date') as HTMLInputElement).value).toBe('01/12/2030');
     expect(getUsageHistory).toHaveBeenCalledTimes(2);
   });
 
@@ -377,7 +386,7 @@ describe('TrendsPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
     await screen.findByRole('dialog', { name: 'Custom date range' });
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply' }));
 
     await waitFor(() => {
       const request = getUsageHistory.mock.calls.at(-1)?.[0];
@@ -394,6 +403,7 @@ describe('TrendsPage', () => {
     await screen.findByText('No history yet');
 
     fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
+    await screen.findByRole('button', { name: 'Apply' });
     const start = document.getElementById('custom-history-start-date') as HTMLInputElement;
     fireEvent.change(start, { target: { value: '01/20/2030' } });
 
@@ -407,6 +417,7 @@ describe('TrendsPage', () => {
     renderPage({ getUsageHistory, now: () => new Date(2030, 0, 31, 12, 0) });
     await screen.findByText('No history yet');
     fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
+    await screen.findByRole('button', { name: 'Apply' });
 
     const start = document.getElementById('custom-history-start-date') as HTMLInputElement;
     const end = document.getElementById('custom-history-end-date') as HTMLInputElement;

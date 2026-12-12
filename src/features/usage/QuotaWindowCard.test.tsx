@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { QuotaWindowCard } from './QuotaWindowCard';
@@ -25,6 +25,7 @@ describe('QuotaWindowCard', () => {
   });
 
   afterEach(async () => {
+    cleanup();
     vi.useRealTimers();
     await applyLanguagePreference('zh-CN');
   });
@@ -39,7 +40,7 @@ describe('QuotaWindowCard', () => {
     );
     expect(screen.getByText('周限额')).toBeTruthy();
     expect(screen.getByText('72%')).toBeTruthy();
-    expect(screen.getByText('建议剩余 ≥ 57%')).toBeTruthy();
+    expect(screen.getByText('建议 ≥ 57%')).toBeTruthy();
     const marker = screen.getByLabelText('建议剩余不低于 57%');
     fireEvent.mouseOver(marker);
     expect(await screen.findByText('按当前窗口时间进度实时估算的平均消耗节奏，不代表官方阈值')).toBeTruthy();
@@ -65,7 +66,7 @@ describe('QuotaWindowCard', () => {
         now={Date.now()}
       />,
     );
-    expect(screen.queryByText(/建议剩余/)).toBeNull();
+    expect(screen.queryByText(/建议 ≥/)).toBeNull();
     expect(screen.queryByText('预计可撑到重置')).toBeNull();
   });
 
@@ -79,6 +80,37 @@ describe('QuotaWindowCard', () => {
     };
     render(<QuotaWindowCard quotaWindow={quotaWindow} now={Date.parse('2030-01-01T03:00:00Z')} />);
     expect(screen.getByText(/≥ 40%/)).toBeTruthy();
+  });
+
+  it('includes the calendar date only for a five-hour reset outside today, in local time', () => {
+    const quotaWindow: QuotaWindow = {
+      ...weeklyWindow,
+      label: null,
+      fallbackLabel: 'fiveHour',
+      windowSeconds: 18_000,
+      startAt: '2030-01-01T20:25:00',
+      resetAt: '2030-01-02T01:25:00',
+    };
+    const view = render(
+      <QuotaWindowCard quotaWindow={quotaWindow} now={Date.parse('2030-01-01T23:59:59')} />,
+    );
+    expect(screen.getByText('2030/01/02 01:25 重置')).toBeTruthy();
+    view.rerender(<QuotaWindowCard quotaWindow={quotaWindow} now={Date.parse('2030-01-02T00:00:00')} />);
+    expect(screen.getByText('01:25 重置')).toBeTruthy();
+  });
+
+  it('only shows targets for active windows and rounds halfway values up', () => {
+    const window = { ...weeklyWindow, startAt: '2030-01-01T00:00:00', resetAt: '2030-01-01T10:00:00' };
+    const card = (at: string) => <QuotaWindowCard quotaWindow={window} now={Date.parse(at)} />;
+    const view = render(card('2029-12-31T23:59:59'));
+    expect(screen.queryByText(/建议 ≥/)).toBeNull();
+    view.rerender(card('2030-01-01T00:00:00'));
+    expect(screen.getByText('建议 ≥ 100%')).toBeTruthy();
+    view.rerender(card('2030-01-01T01:57:00'));
+    expect(screen.getByText('建议 ≥ 81%')).toBeTruthy();
+    view.rerender(card('2030-01-01T10:00:00'));
+    expect(screen.queryByText(/建议 ≥/)).toBeNull();
+    expect(screen.getByText('正在重置…')).toBeTruthy();
   });
 
   it('counts down from resetAt, clamps at zero, and shows the resetting state', () => {
@@ -142,10 +174,14 @@ describe('QuotaWindowCard', () => {
     );
 
     expect(screen.getByText('Weekly limit')).toBeTruthy();
-    expect(screen.getByText('28% used')).toBeTruthy();
-    expect(screen.getByText('Suggested remaining ≥ 57%')).toBeTruthy();
+    expect(screen.getByText('Target ≥ 57%')).toBeTruthy();
     expect(screen.queryByText('Likely lasts until reset')).toBeNull();
-    expect(screen.getByText(/^Resets \d{2}\/\d{2} \d{2}:\d{2} \w{3}$/)).toBeTruthy();
+    const reset = screen.getByText(/^Resets 2030\/01\/0[78]$/);
+    expect(reset.tabIndex).toBe(0);
+    fireEvent.mouseOver(reset);
+    expect((await screen.findByRole('tooltip')).textContent).toMatch(
+      /28% used · Resets \d{2}\/\d{2} \d{2}:\d{2} \w{3}/,
+    );
     expect(screen.getByRole('progressbar', { name: '72% remaining' })).toBeTruthy();
     expect(screen.getByRole('article', { name: 'Weekly limit, 72% remaining' })).toBeTruthy();
   });

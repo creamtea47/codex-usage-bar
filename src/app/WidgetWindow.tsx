@@ -1,4 +1,4 @@
-import { settingsApi } from '@/features/settings/settingsApi';
+import { settingsApi, type SettingsDestination } from '@/features/settings/settingsApi';
 import { ExtraCreditBalance } from '@/features/usage/ExtraCreditBalance';
 import { AccountSwitcher } from '@/features/accounts/AccountSelector';
 import { useAccounts } from '@/features/accounts/accountStore';
@@ -11,6 +11,7 @@ import {
   Alert,
   AppBar,
   Box,
+  Button,
   CircularProgress,
   CssBaseline,
   GlobalStyles,
@@ -29,26 +30,36 @@ import { getCurrentWindow } from '@/platform/desktop';
 import { useEffect, useMemo, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { formatClock, formatDateTime, formatDuration, planLabel, statusLabel } from '@/shared/format';
+import {
+  formatClock,
+  formatCountdownDuration,
+  formatDateTime,
+  formatDuration,
+  planLabel,
+  statusLabel,
+} from '@/shared/format';
 import { applyLanguagePreference, resolveSupportedLanguage } from '@/shared/i18n/i18n';
 import { QuotaWindowCard } from '@/features/usage/QuotaWindowCard';
 import { hasValidPaceWindow } from '@/features/usage/quotaWindowPresentation';
-import { createUsageTheme } from '@/shared/theme';
+import { createUsageTheme, resolveTheme } from '@/shared/theme';
 import { type DashboardErrorCode } from '@/contracts/usage';
 
 import { useDashboard } from '@/features/usage/useDashboard';
-import { resolveTheme } from '@/shared/theme';
+
 type ResizeDirection = 'East' | 'South' | 'SouthEast';
 
 const dashboardErrorTranslationKeys = {
   authMissing: 'dashboardError.authMissing',
   authInvalid: 'dashboardError.authInvalid',
-  network: 'dashboardError.network',
-  rateLimited: 'dashboardError.rateLimited',
-  serviceUnavailable: 'dashboardError.serviceUnavailable',
+  network: 'feature.compact.network',
+  rateLimited: 'feature.compact.rateLimited',
+  serviceUnavailable: 'feature.compact.serviceUnavailable',
   invalidResponse: 'dashboardError.invalidResponse',
   localBridge: 'dashboardError.localBridge',
-} as const satisfies Record<DashboardErrorCode, `dashboardError.${DashboardErrorCode}`>;
+} as const satisfies Record<
+  DashboardErrorCode,
+  `dashboardError.${DashboardErrorCode}` | `feature.compact.${DashboardErrorCode}`
+>;
 
 function isDashboardErrorCode(value: string): value is DashboardErrorCode {
   return Object.hasOwn(dashboardErrorTranslationKeys, value);
@@ -65,27 +76,32 @@ function isInteractive(target: EventTarget | null): boolean {
   );
 }
 
-function formatCountdown(nextRefreshAt: string | null, now: number): string {
-  if (!nextRefreshAt) return '—';
-  const next = new Date(nextRefreshAt).getTime();
-  if (Number.isNaN(next)) return '—';
-
-  const totalSeconds = Math.max(0, Math.ceil((next - now) / 1_000));
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-}
-
 /**
  * MUI 仅负责桌面悬浮卡呈现。认证文件、网络请求、窗口尺寸策略和本地设置仍全部留在 Rust 后端。
  * 前端只消费 Rust 传回的已脱敏数据，避免认证边界被跨窗口 UI 打破。
  */
 export default function App() {
-  const { selectedId } = useAccounts();
-  return <Dashboard key={selectedId ?? 'legacy'} accountId={selectedId} />;
+  const { selectedId, accounts, loadState } = useAccounts();
+  const selected = accounts.find((account) => account.id === selectedId);
+  return (
+    <Dashboard
+      key={selectedId ?? 'legacy'}
+      accountId={selectedId}
+      empty={loadState === 'ready' && !accounts.length}
+      paused={selected?.enabled === false}
+    />
+  );
 }
 
-function Dashboard({ accountId }: { accountId: string | null }) {
+function Dashboard({
+  accountId,
+  empty,
+  paused,
+}: {
+  accountId: string | null;
+  empty: boolean;
+  paused: boolean;
+}) {
   const { t, i18n } = useTranslation();
   const { snapshot, settings, isRefreshing, feedback, setFeedback, updateNotice, refresh } =
     useDashboard(accountId);
@@ -98,13 +114,46 @@ function Dashboard({ accountId }: { accountId: string | null }) {
   }, [settings.language]);
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
-    return () => window.clearInterval(timer);
+    let timer: number | undefined;
+    function synchronize() {
+      window.clearInterval(timer);
+      if (document.visibilityState === 'hidden') return;
+      setNow(Date.now());
+      timer = window.setInterval(() => setNow(Date.now()), 1_000);
+    }
+    synchronize();
+    document.addEventListener('visibilitychange', synchronize);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', synchronize);
+    };
   }, []);
 
   const activeTheme = useMemo(() => resolveTheme(settings.theme, prefersDark), [settings.theme, prefersDark]);
   const muiTheme = useMemo(() => createUsageTheme(activeTheme), [activeTheme]);
   const isReady = snapshot.status === 'ready';
+  const shortWindow = useMediaQuery('(max-height: 375px)', { noSsr: true });
+  const compact = shortWindow && snapshot.quotaWindows.length > 1;
+  const closeLabel = settings.minimizeToTrayOnClose ? t('feature.compact.hide') : t('app.quit');
+  const deadline = Date.parse(snapshot.nextRefreshAt ?? '');
+  const seconds = Number.isFinite(deadline) ? Math.max(0, Math.ceil((deadline - now) / 1000)) : null;
+  const duration =
+    seconds !== null && seconds % 60 === 0
+      ? t('feature.compact.minutes', { count: seconds / 60 })
+      : formatCountdownDuration(seconds ?? 0, language);
+  const refreshLabel = paused
+    ? t('feature.paused')
+    : isRefreshing || seconds === 0
+      ? t('app.refreshing')
+      : seconds === null
+        ? null
+        : t(isReady ? 'feature.compact.refreshAfter' : 'feature.compact.retryAfter', { duration });
+  const updated =
+    snapshot.refreshedAt &&
+    t('feature.accountUi.refreshed', {
+      date: formatClock(snapshot.refreshedAt, language),
+    });
+  const footer = [updated, refreshLabel].filter(Boolean).join(' · ');
   const accountSummary =
     [snapshot.accountEmailMasked, planLabel(snapshot.planLabel)]
       .filter((part): part is string => Boolean(part))
@@ -121,7 +170,7 @@ function Dashboard({ accountId }: { accountId: string | null }) {
     () =>
       snapshot.quotaWindows.flatMap((quotaWindow) => {
         // Rust 用节奏标记区分长周期窗口；短周期、采集中和稳定状态不生成底部建议。
-        if (!hasValidPaceWindow(quotaWindow) || !quotaWindow.forecast) return [];
+        if (!hasValidPaceWindow(quotaWindow, now) || !quotaWindow.forecast) return [];
 
         let forecastMessage: string | null = null;
         if (quotaWindow.forecast.status === 'lastsUntilReset') {
@@ -159,7 +208,7 @@ function Dashboard({ accountId }: { accountId: string | null }) {
     [language, snapshot.quotaWindows, t, now],
   );
 
-  const openSettings = async (section?: 'about') => {
+  const openSettings = async (section?: SettingsDestination) => {
     try {
       await settingsApi.openSettingsWindow(section);
     } catch {
@@ -168,7 +217,7 @@ function Dashboard({ accountId }: { accountId: string | null }) {
   };
 
   const beginDrag = (event: MouseEvent<HTMLDivElement>) => {
-    if (settings.lockPosition || isInteractive(event.target)) return;
+    if (event.button !== 0 || settings.lockPosition || isInteractive(event.target)) return;
     void getCurrentWindow().startDragging();
   };
 
@@ -209,7 +258,7 @@ function Dashboard({ accountId }: { accountId: string | null }) {
             overflow: 'hidden',
             border: 1,
             borderColor: 'divider',
-            borderRadius: '16px',
+            borderRadius: '14px',
             boxShadow: 'none',
           }}
         >
@@ -224,26 +273,31 @@ function Dashboard({ accountId }: { accountId: string | null }) {
               cursor: settings.lockPosition ? 'default' : 'grab',
             }}
           >
-            <Toolbar variant="dense" sx={{ minHeight: 48, px: 1.5, gap: 0.25 }}>
+            <Toolbar
+              disableGutters
+              variant="dense"
+              sx={{ minHeight: compact ? 35 : 43, pt: compact ? 0 : 0.5, pl: 2, pr: 1, gap: 0.25 }}
+            >
               <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flex: 1, minWidth: 0 }}>
                 <Box
-                  aria-label={isReady ? t('app.serviceOnline') : t('app.serviceUnavailable')}
+                  role="img"
+                  aria-label={isReady ? t('app.serviceOnline') : statusLabel(snapshot.status)}
                   sx={{
-                    width: 10,
-                    height: 10,
+                    width: 11,
+                    height: 11,
+                    flexShrink: 0,
                     borderRadius: '50%',
                     bgcolor:
                       snapshot.status === 'ready'
-                        ? 'success.main'
+                        ? '#18b870'
                         : snapshot.status === 'stale'
                           ? 'warning.main'
                           : snapshot.status === 'error'
                             ? 'error.main'
                             : 'action.active',
-                    boxShadow: (theme) => `0 0 0 5px ${theme.palette.action.selected}`,
                   }}
                 />
-                <Typography variant="subtitle2" noWrap sx={{ fontWeight: 800 }}>
+                <Typography component="h1" variant="subtitle1" noWrap sx={{ fontSize: 17, fontWeight: 750 }}>
                   {t('app.title')}
                 </Typography>
               </Stack>
@@ -254,10 +308,10 @@ function Dashboard({ accountId }: { accountId: string | null }) {
                 aria-atomic="true"
                 sx={{
                   position: 'absolute',
-                  width: 1,
-                  height: 1,
+                  width: '1px',
+                  height: '1px',
                   p: 0,
-                  m: -1,
+                  m: '-1px',
                   overflow: 'hidden',
                   clipPath: 'inset(50%)',
                   whiteSpace: 'nowrap',
@@ -283,7 +337,7 @@ function Dashboard({ accountId }: { accountId: string | null }) {
                   <IconButton
                     aria-label={t('app.refresh')}
                     color="inherit"
-                    disabled={isRefreshing}
+                    disabled={isRefreshing || empty}
                     size="small"
                     onClick={() => void refresh()}
                   >
@@ -301,14 +355,14 @@ function Dashboard({ accountId }: { accountId: string | null }) {
                   aria-label={t('app.openSettings')}
                   color="inherit"
                   size="small"
-                  onClick={() => void openSettings()}
+                  onClick={() => void openSettings(empty ? 'accounts' : undefined)}
                 >
                   <SettingsOutlinedIcon fontSize="small" />
                 </IconButton>
               </Tooltip>
-              <Tooltip title={t('app.quit')}>
+              <Tooltip title={closeLabel}>
                 <IconButton
-                  aria-label={t('app.quit')}
+                  aria-label={closeLabel}
                   color="inherit"
                   size="small"
                   onClick={() => void getCurrentWindow().close()}
@@ -317,94 +371,86 @@ function Dashboard({ accountId }: { accountId: string | null }) {
                 </IconButton>
               </Tooltip>
             </Toolbar>
+            <Typography
+              variant="body2"
+              noWrap
+              color="text.secondary"
+              title={empty ? undefined : accountSummary}
+              sx={{ px: 2, pb: compact ? 0.5 : 1.25, fontSize: compact ? 12 : 14 }}
+            >
+              {empty
+                ? t('feature.compact.noAccounts')
+                : isReady || snapshot.accountEmailMasked
+                  ? accountSummary
+                  : statusLabel(snapshot.status)}
+            </Typography>
           </AppBar>
-
-          <Box sx={{ px: 1.75, pb: 1.1 }}>
-            {isReady ? (
-              <Stack spacing={0.25}>
-                <Typography variant="overline" color="text.secondary" sx={{ lineHeight: 1.15 }}>
-                  {t('app.quotaTitle')}
-                </Typography>
-                <Typography component="h1" variant="h6" noWrap sx={{ fontWeight: 800, lineHeight: 1.25 }}>
-                  {accountSummary}
-                </Typography>
-                <Typography variant="caption" color="text.secondary" noWrap>
-                  {t('app.nextRefresh', {
-                    countdown: formatCountdown(snapshot.nextRefreshAt, now),
-                    time: formatClock(snapshot.refreshedAt, language),
-                  })}
-                </Typography>
-              </Stack>
-            ) : (
-              <Stack spacing={0.25}>
-                <Typography variant="overline" color="text.secondary" sx={{ lineHeight: 1.15 }}>
-                  {planLabel(snapshot.planLabel) ?? t('app.quotaTitle')}
-                </Typography>
-                <Typography component="h1" variant="h6" sx={{ fontWeight: 800, lineHeight: 1.25 }}>
-                  {statusLabel(snapshot.status)}
-                </Typography>
-                {snapshot.nextRefreshAt ? (
-                  <Typography variant="caption" color="text.secondary">
-                    {t('app.retryNext', {
-                      countdown: formatCountdown(snapshot.nextRefreshAt, now),
-                      time: formatClock(snapshot.refreshedAt, language),
-                    })}
-                  </Typography>
-                ) : snapshot.refreshedAt ? (
-                  <Typography variant="caption" color="text.secondary">
-                    {t('app.lastUpdated', { time: formatClock(snapshot.refreshedAt, language) })}
-                  </Typography>
-                ) : null}
-              </Stack>
-            )}
-            {dashboardMessage && (
-              <Alert severity={serviceAlertSeverity} variant="outlined" sx={{ mt: 1, py: 0.1 }}>
-                {dashboardMessage}
-              </Alert>
-            )}
-          </Box>
 
           <Box
             component="section"
             aria-label={t('app.quotaWindowsAria')}
-            sx={{ flex: 1, minHeight: 0, overflowY: 'auto', px: 1.75, pb: 1.5 }}
+            sx={{
+              flex: 1,
+              minHeight: 0,
+              overflowY: 'auto',
+              px: 2,
+              display: 'flex',
+              flexDirection: 'column',
+            }}
           >
-            <ExtraCreditBalance credits={snapshot.extraCredits} />
-            {snapshot.quotaWindows.length > 0 ? (
-              <Stack spacing={1}>
+            {empty ? (
+              <Stack spacing={1.5} sx={{ m: 'auto', alignItems: 'center', textAlign: 'center' }}>
+                <Typography variant="body2" color="text.secondary">
+                  {t('feature.compact.empty')}
+                </Typography>
+                <Button variant="contained" onClick={() => void openSettings('accounts')}>
+                  {t('feature.compact.openAccounts')}
+                </Button>
+              </Stack>
+            ) : (
+              <>
+                {dashboardMessage && (
+                  <Alert severity={serviceAlertSeverity} sx={{ flexShrink: 0, my: 0.5, py: 0 }}>
+                    {snapshot.status === 'stale' && snapshot.accountEmailMasked && (
+                      <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                        {statusLabel(snapshot.status)}
+                      </Typography>
+                    )}
+                    {dashboardMessage}
+                  </Alert>
+                )}
+                <ExtraCreditBalance credits={snapshot.extraCredits} />
                 {snapshot.quotaWindows.map((quotaWindow) => (
                   <QuotaWindowCard
                     key={quotaWindow.id}
                     now={now}
                     quotaWindow={quotaWindow}
+                    compact={compact}
                     refreshedAt={snapshot.refreshedAt}
                   />
                 ))}
-              </Stack>
-            ) : (
-              !snapshot.extraCredits && (
-                <Stack
-                  spacing={1}
-                  sx={{
-                    minHeight: 116,
-                    color: 'text.secondary',
-                    textAlign: 'center',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  {snapshot.status === 'loading' && (
-                    <CircularProgress aria-label={t('app.loadingQuota')} size={22} />
-                  )}
-                  <Typography variant="body2">
-                    {snapshot.status === 'loading' ? t('app.loadingQuota') : t('app.noQuotaWindows')}
-                  </Typography>
-                </Stack>
-              )
+                {!snapshot.quotaWindows.length && !snapshot.extraCredits && !dashboardMessage && (
+                  <Stack spacing={1} sx={{ m: 'auto', color: 'text.secondary', alignItems: 'center' }}>
+                    {snapshot.status === 'loading' && !paused && (
+                      <CircularProgress aria-label={t('app.loadingQuota')} size={22} />
+                    )}
+                    <Typography variant="body2">
+                      {snapshot.status === 'loading' && !paused
+                        ? t('app.loadingQuota')
+                        : t('app.noQuotaWindows')}
+                    </Typography>
+                  </Stack>
+                )}
+                {(messageCode === 'authMissing' || messageCode === 'authInvalid') && (
+                  <Button sx={{ alignSelf: 'center' }} onClick={() => void openSettings('accounts')}>
+                    {t('feature.compact.openAccounts')}
+                  </Button>
+                )}
+              </>
             )}
           </Box>
 
-          {forecastSuggestions.length > 0 && (
+          {!empty && forecastSuggestions.length > 0 && (
             <Box
               component="section"
               aria-label={t('quota.forecast.suggestionsAria')}
@@ -433,6 +479,22 @@ function Dashboard({ accountId }: { accountId: string | null }) {
                 </Tooltip>
               ))}
             </Box>
+          )}
+          {!empty && footer && (
+            <Typography
+              component="footer"
+              variant="caption"
+              color="text.secondary"
+              sx={{
+                mx: 2,
+                py: compact ? 0.5 : 1.25,
+                borderTop: 1,
+                borderColor: 'divider',
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              {footer}
+            </Typography>
           )}
         </Paper>
 

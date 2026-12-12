@@ -98,3 +98,24 @@ it('checks the backend cache while visible, skips empty accounts and refreshes a
   await act(async () => {});
   expect(query).toHaveBeenCalledTimes(3);
 });
+
+it('shows the next future expiry even if an earlier card is still listed', async () => {
+  query.mockResolvedValue({
+    ...details(),
+    credits: ['2030-09-22T10:00:00', '2030-09-24T14:00:00', '2030-09-27T08:00:00'].map((expiresAt) => ({
+      expiresAt,
+      status: 'available',
+      supportedByPlan: true,
+    })),
+  });
+  const view = render(<ResetCreditBadge accountId="one" available={3} applicable={0} now={now} />);
+  expect(await screen.findByText('最近到期：2030/09/24 14:00')).toBeTruthy();
+  view.rerender(
+    <ResetCreditBadge accountId="one" available={3} applicable={0} now={Date.parse('2030-09-24T14:00:00')} />,
+  );
+  expect(screen.getByText('最近到期：2030/09/27 08:00')).toBeTruthy();
+  view.rerender(
+    <ResetCreditBadge accountId="one" available={3} applicable={0} now={Date.parse('2030-09-27T08:00:00')} />,
+  );
+  expect(screen.getByText('已到期：2030/09/27 08:00')).toBeTruthy();
+});

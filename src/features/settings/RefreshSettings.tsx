@@ -1,14 +1,4 @@
-import {
-  Alert,
-  Box,
-  FormControl,
-  InputLabel,
-  MenuItem,
-  Paper,
-  Select,
-  Stack,
-  Typography,
-} from '@mui/material';
+import { Box, FormControl, InputLabel, MenuItem, Paper, Select, Stack, Typography } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 
 import { type Settings } from '@/contracts/settings';
@@ -25,7 +15,7 @@ interface Props {
 export function RefreshSettings({ settings, settingsControlsDisabled, updateSettings }: Props) {
   const { t } = useTranslation();
   return (
-    <Stack spacing={2.5}>
+    <Stack spacing={2}>
       <Box>
         <Typography component="h1" variant="h5" sx={{ fontWeight: 800 }}>
           {t('settings.data.title')}
@@ -35,7 +25,7 @@ export function RefreshSettings({ settings, settingsControlsDisabled, updateSett
         </Typography>
       </Box>
       <Paper variant="outlined" sx={{ p: 2 }}>
-        <Stack spacing={1.25}>
+        <Stack spacing={1.5}>
           <FormControl fullWidth size="small" disabled={settingsControlsDisabled}>
             <InputLabel id="refresh-interval-label">{t('settings.data.refresh')}</InputLabel>
             <Select
@@ -53,9 +43,9 @@ export function RefreshSettings({ settings, settingsControlsDisabled, updateSett
               ))}
             </Select>
           </FormControl>
-          <Alert severity="info" variant="outlined">
+          <Typography variant="body2" color="text.secondary">
             {t('settings.data.privacyNotice')}
-          </Alert>
+          </Typography>
         </Stack>
       </Paper>
     </Stack>

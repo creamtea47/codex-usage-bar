@@ -1,4 +1,5 @@
-import { Alert, Button, FormControlLabel, Paper, Stack, Switch, TextField, Typography } from '@mui/material';
+import { SwitchRow } from '@/shared/SwitchRow';
+import { Alert, Button, Paper, Stack, TextField, Typography } from '@mui/material';
 import { lightweightApi } from './lightweightApi';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -35,41 +36,50 @@ export function LightweightSettings({ settings, disabled, update }: Props) {
         <Typography variant="body2" color="text.secondary">
           {t('feature.liteHelp')}
         </Typography>
-        <FormControlLabel
-          control={
-            <Switch
-              disabled={disabled}
-              checked={settings.autoLightweight}
-              onChange={(event) => void update({ autoLightweight: event.target.checked })}
-            />
-          }
+        <SwitchRow
+          disabled={disabled}
+          checked={settings.autoLightweight}
+          onChange={(enabled) => void update({ autoLightweight: enabled })}
           label={t('feature.autoLite')}
         />
-        <TextField
-          key={settings.lightweightMinutes}
-          type="number"
-          size="small"
-          sx={{ width: 180, maxWidth: '100%' }}
-          label={t('feature.liteDelay')}
-          defaultValue={settings.lightweightMinutes}
-          disabled={disabled || !settings.autoLightweight}
-          slotProps={{ htmlInput: { min: 1, max: 1440, step: 1 } }}
-          onBlur={(event) => {
-            const minutes = Math.round(Number(event.target.value));
-            if (minutes >= 1 && minutes <= 1440) void update({ lightweightMinutes: minutes });
-            else event.target.value = String(settings.lightweightMinutes);
-          }}
-        />
-        <Button
-          variant="outlined"
-          disabled={disabled}
-          onClick={() => {
-            setFailed(false);
-            void lightweightApi.enter().catch(() => setFailed(true));
-          }}
-        >
-          {t('feature.enterLite')}
-        </Button>
+        <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1.5 }}>
+          <TextField
+            key={settings.lightweightMinutes}
+            type="number"
+            size="small"
+            sx={{ width: 156, maxWidth: '100%' }}
+            label={t('feature.liteDelay')}
+            defaultValue={settings.lightweightMinutes}
+            disabled={disabled || !settings.autoLightweight}
+            slotProps={{ htmlInput: { min: 1, max: 1440, step: 1 } }}
+            onBlur={async ({ target }) => {
+              const minutes = Math.round(Number(target.value));
+              if (
+                minutes < 1 ||
+                minutes > 1440 ||
+                !Number.isFinite(minutes) ||
+                minutes === settings.lightweightMinutes
+              ) {
+                target.value = String(settings.lightweightMinutes);
+                return;
+              }
+              target.value = String(minutes);
+              if (!(await update({ lightweightMinutes: minutes })) && target.value === String(minutes)) {
+                target.value = String(settings.lightweightMinutes);
+              }
+            }}
+          />
+          <Button
+            variant="outlined"
+            disabled={disabled}
+            onClick={() => {
+              setFailed(false);
+              void lightweightApi.enter().catch(() => setFailed(true));
+            }}
+          >
+            {t('feature.enterLite')}
+          </Button>
+        </Stack>
         {measurement && (
           <Typography variant="caption">
             {t('feature.liteMemory')} · {measurement}

@@ -1,4 +1,5 @@
-import { Box, Divider, FormControlLabel, Paper, Stack, Switch, Typography } from '@mui/material';
+import { SwitchRow } from '@/shared/SwitchRow';
+import { Box, Divider, Paper, Stack, Typography } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 
 import { type Settings } from '@/contracts/settings';
@@ -26,7 +27,7 @@ export function StartupSettings({
 }: Props) {
   const { t } = useTranslation();
   return (
-    <Stack spacing={2.5}>
+    <Stack spacing={2}>
       <Box>
         <Typography component="h1" variant="h5" sx={{ fontWeight: 800 }}>
           {t('settings.startup.title')}
@@ -36,48 +37,28 @@ export function StartupSettings({
         </Typography>
       </Box>
       <Paper variant="outlined" sx={{ p: 2 }}>
-        <Stack spacing={0.5}>
-          <FormControlLabel
-            control={
-              <Switch
-                checked={autostart}
-                disabled={!autostartLoaded || isChangingAutostart}
-                onChange={(event) => void updateAutostart(event.target.checked)}
-              />
-            }
+        <Stack spacing={1.5} divider={<Divider />}>
+          <SwitchRow
             label={t('settings.startup.autostart')}
+            detail={t('settings.startup.description')}
+            checked={autostart}
+            disabled={!autostartLoaded || isChangingAutostart}
+            onChange={(enabled) => void updateAutostart(enabled)}
           />
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', pl: 4 }}>
-            {t('settings.startup.description')}
-          </Typography>
-          <Divider sx={{ my: 1 }} />
-          <FormControlLabel
-            control={
-              <Switch
-                checked={settings.silentStartup}
-                disabled={settingsControlsDisabled}
-                onChange={(event) => void updateSettings({ silentStartup: event.target.checked })}
-              />
-            }
+          <SwitchRow
             label={t('settings.startup.silentStartup')}
+            detail={t('settings.startup.silentStartupDescription')}
+            checked={settings.silentStartup}
+            disabled={settingsControlsDisabled}
+            onChange={(enabled) => void updateSettings({ silentStartup: enabled })}
           />
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', pl: 4 }}>
-            {t('settings.startup.silentStartupDescription')}
-          </Typography>
-          <Divider sx={{ my: 1 }} />
-          <FormControlLabel
-            control={
-              <Switch
-                checked={settings.minimizeToTrayOnClose}
-                disabled={settingsControlsDisabled}
-                onChange={(event) => void updateSettings({ minimizeToTrayOnClose: event.target.checked })}
-              />
-            }
+          <SwitchRow
             label={t('settings.startup.minimizeToTrayOnClose')}
+            detail={t('settings.startup.minimizeToTrayOnCloseDescription')}
+            checked={settings.minimizeToTrayOnClose}
+            disabled={settingsControlsDisabled}
+            onChange={(enabled) => void updateSettings({ minimizeToTrayOnClose: enabled })}
           />
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', pl: 4 }}>
-            {t('settings.startup.minimizeToTrayOnCloseDescription')}
-          </Typography>
         </Stack>
       </Paper>
     </Stack>

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import App from './WidgetWindow';
@@ -10,6 +10,7 @@ import { type DashboardSnapshot } from '@/contracts/usage';
 import { type Settings } from '@/contracts/settings';
 
 const bridgeMocks = vi.hoisted(() => ({
+  useAccounts: vi.fn(),
   getDashboard: vi.fn(),
   refreshDashboard: vi.fn(),
   getSettings: vi.fn(),
@@ -33,6 +34,7 @@ const windowMocks = vi.hoisted(() => ({
   startResizeDragging: vi.fn(),
 }));
 
+vi.mock('@/features/accounts/accountStore', () => ({ useAccounts: bridgeMocks.useAccounts }));
 vi.mock('@/features/usage/usageApi', () => ({ usageApi: bridgeMocks }));
 vi.mock('@/features/settings/settingsApi', () => ({ settingsApi: bridgeMocks }));
 vi.mock('@/features/history/historyApi', () => ({ historyApi: bridgeMocks }));
@@ -111,13 +113,17 @@ async function renderLoaded(settings: Settings = zhSettings) {
 
 beforeEach(() => {
   installMatchMedia();
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2030-01-04T12:00:00Z'));
+  bridgeMocks.useAccounts.mockReturnValue({ selectedId: null, accounts: [], loadState: 'loading' });
   windowMocks.close.mockResolvedValue(undefined);
   windowMocks.startDragging.mockResolvedValue(undefined);
   windowMocks.startResizeDragging.mockResolvedValue(undefined);
 });
 
 afterEach(async () => {
+  cleanup();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   await applyLanguagePreference('zh-CN');
 });
@@ -139,7 +145,7 @@ describe('App', () => {
     const staleView = render(<App />);
     expect(await screen.findByText('展示上次数据')).toBeTruthy();
     expect(screen.getByText('Codex 登录已失效，请重新登录。')).toBeTruthy();
-    expect(screen.getByText(/自动重试 \d+:\d{2} · 更新于/)).toBeTruthy();
+    expect(screen.getByText(/更新于 .* · 5 分钟后重试/)).toBeTruthy();
     expect(screen.getByText('额外额度 · 5.75')).toBeTruthy();
     staleView.unmount();
 
@@ -160,18 +166,18 @@ describe('App', () => {
     render(<App />);
 
     expect(await screen.findByText('Codex Usage')).toBeTruthy();
-    expect(screen.getByText('Codex quota')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Codex Usage' })).toBeTruthy();
     expect(screen.getByText('Weekly limit')).toBeTruthy();
-    expect(screen.getByText(/Next automatic refresh \d+:\d{2} · Updated/)).toBeTruthy();
+    expect(screen.getByText(/Updated .* · Refresh in 5 min/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Refresh usage' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Open settings' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Quit app' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Hide to tray' })).toBeTruthy();
     expect(
       screen
         .getAllByRole('button')
         .slice(0, 4)
         .map((button) => button.getAttribute('aria-label')),
-    ).toEqual(['Refresh usage', 'Switch viewed account', 'Open settings', 'Quit app']);
+    ).toEqual(['Refresh usage', 'Switch viewed account', 'Open settings', 'Hide to tray']);
     expect(screen.queryByRole('combobox')).toBeNull();
     expect(screen.getByRole('region', { name: 'Quota windows' })).toBeTruthy();
     expect(screen.getByLabelText('Usage service online')).toBeTruthy();
@@ -256,31 +262,119 @@ describe('App', () => {
     expect(lastListenerCall).toBeLessThan(firstReadCall);
   });
 
-  it('cleans up partial listener registration and skips startup reads when a subscription fails', async () => {
+  it('retains working subscriptions and quota data when optional IPC channels fail', async () => {
     const removeDashboardListener = vi.fn();
     const removeUpdateListener = vi.fn();
     prepareBridge();
     bridgeMocks.listenForDashboard.mockResolvedValue(removeDashboardListener);
     bridgeMocks.listenForSettings.mockRejectedValue(new Error('settings listener failed'));
     bridgeMocks.listenForAppUpdate.mockResolvedValue(removeUpdateListener);
+    bridgeMocks.getAppUpdateInfo.mockRejectedValueOnce(new Error('updates unavailable'));
 
     const { unmount } = render(<App />);
-
-    expect(await screen.findByText('Unable to read usage')).toBeTruthy();
-    expect(
-      screen.getByText(
-        'Unable to connect to the local usage service. Launch this page from the CodexUsageBar desktop app.',
-      ),
-    ).toBeTruthy();
-    expect(removeDashboardListener).toHaveBeenCalledTimes(1);
-    expect(removeUpdateListener).toHaveBeenCalledTimes(1);
-    expect(bridgeMocks.getDashboard).not.toHaveBeenCalled();
-    expect(bridgeMocks.getSettings).not.toHaveBeenCalled();
-    expect(bridgeMocks.getAppUpdateInfo).not.toHaveBeenCalled();
-
+    expect(await screen.findByText('j***@example.com · Plus')).toBeTruthy();
+    expect(screen.getByText('72%')).toBeTruthy();
+    expect(removeDashboardListener).not.toHaveBeenCalled();
+    expect(removeUpdateListener).not.toHaveBeenCalled();
+    expect(bridgeMocks.getSettings).toHaveBeenCalledTimes(1);
     unmount();
     expect(removeDashboardListener).toHaveBeenCalledTimes(1);
     expect(removeUpdateListener).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the newer account event if an older manual refresh returns late', async () => {
+    let receive!: (snapshot: DashboardSnapshot) => void;
+    let finish!: (snapshot: DashboardSnapshot) => void;
+    prepareBridge({ ...readySnapshot, accountId: 'selected' });
+    bridgeMocks.useAccounts.mockReturnValue({
+      selectedId: 'selected',
+      accounts: [{ id: 'selected', enabled: true, dashboard: readySnapshot }],
+    });
+    bridgeMocks.listenForDashboard.mockImplementation(async (handler) => {
+      receive = handler;
+      return () => {};
+    });
+    bridgeMocks.refreshDashboard.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: '刷新用量' }));
+    await act(async () => {
+      receive({ ...readySnapshot, accountId: 'selected', planLabel: 'Pro' });
+      receive({ ...readySnapshot, accountId: 'other', planLabel: 'Free' });
+      finish({ ...readySnapshot, accountId: 'selected' });
+    });
+    expect(screen.getByText('j***@example.com · Pro')).toBeTruthy();
+  });
+
+  it.each([true, false])(
+    'only supersedes the initial read if manual refresh succeeds (%s)',
+    async (succeeds) => {
+      let finish!: (snapshot: DashboardSnapshot) => void;
+      prepareBridge();
+      bridgeMocks.getDashboard.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      );
+      if (succeeds)
+        bridgeMocks.refreshDashboard.mockResolvedValueOnce({ ...readySnapshot, planLabel: 'Pro' });
+      else bridgeMocks.refreshDashboard.mockRejectedValueOnce(new Error('localBridge'));
+      render(<App />);
+      await waitFor(() => expect(bridgeMocks.getDashboard).toHaveBeenCalled());
+      fireEvent.click(await screen.findByRole('button', { name: '刷新用量' }));
+      await screen.findByText(succeeds ? 'j***@example.com · Pro' : '刷新请求未完成，请稍后重试。');
+      await act(async () => finish(readySnapshot));
+      expect(screen.getByText(succeeds ? 'j***@example.com · Pro' : 'j***@example.com · Plus')).toBeTruthy();
+    },
+  );
+
+  it('offers manual refresh without a retry countdown while monitoring is paused', async () => {
+    prepareBridge({ ...loadingSnapshot, status: 'error', message: 'network', nextRefreshAt: null });
+    bridgeMocks.useAccounts.mockReturnValue({
+      selectedId: 'paused',
+      accounts: [{ id: 'paused', enabled: false, dashboard: readySnapshot }],
+      loadState: 'ready',
+    });
+    render(<App />);
+    await screen.findByText('无法连接用量服务。');
+    expect(screen.getByText('后台监测已暂停')).toBeTruthy();
+    expect(screen.queryByText(/后重试/)).toBeNull();
+    await act(async () => screen.getByRole('button', { name: '刷新用量' }).click());
+    expect(bridgeMocks.refreshDashboard).toHaveBeenCalledWith('paused');
+  });
+
+  it('shows the actual retry time without inventing a last successful update', async () => {
+    prepareBridge({
+      ...loadingSnapshot,
+      status: 'error',
+      message: 'network',
+      nextRefreshAt: '2030-01-04T12:00:37Z',
+    });
+    render(<App />);
+    expect(await screen.findByText('无法连接用量服务。')).toBeTruthy();
+    expect(screen.getByText('37秒后重试')).toBeTruthy();
+    expect(screen.queryByText(/更新于/)).toBeNull();
+  });
+
+  it('routes an empty account list to Accounts and does not enable refresh', async () => {
+    prepareBridge({ ...loadingSnapshot, status: 'error', message: 'authMissing' });
+    bridgeMocks.useAccounts.mockReturnValue({ selectedId: null, accounts: [], loadState: 'ready' });
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: '打开账号管理' }));
+    expect(bridgeMocks.openSettingsWindow).toHaveBeenCalledWith('accounts');
+    expect((screen.getByRole('button', { name: '刷新用量' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText('暂无可显示的额度窗口')).toBeNull();
+  });
+
+  it('shows quit when close-to-tray is disabled', async () => {
+    await renderLoaded({ ...enSettings, minimizeToTrayOnClose: false });
+    fireEvent.click(await screen.findByRole('button', { name: 'Quit app' }));
+    expect(windowMocks.close).toHaveBeenCalledTimes(1);
   });
 
   it('uses a localized generic message for an unknown dashboard error code', async () => {
@@ -318,7 +412,7 @@ describe('App', () => {
     await renderLoaded();
 
     expect(screen.getByText('j***@example.com · Plus')).toBeTruthy();
-    expect(screen.getByText(/下次自动刷新 \d+:\d{2} · 更新于/)).toBeTruthy();
+    expect(screen.getByText(/更新于 .* · 5 分钟后刷新/)).toBeTruthy();
     expect(screen.queryByText('数据已更新')).toBeNull();
   });
 
@@ -355,6 +449,8 @@ describe('App', () => {
           forecast: { ...forecast, status: 'exhaustsBeforeReset', exhaustsAt: 'invalid' },
         },
         { ...baseWindow, id: 'invalid-cycle', label: '无效周期', startAt: 'invalid', forecast },
+        { ...baseWindow, id: 'expired', label: '已过期', resetAt: '2030-01-04T12:00:00Z', forecast },
+        { ...baseWindow, id: 'future', label: '未开始', startAt: '2030-01-04T12:00:01Z', forecast },
         {
           ...baseWindow,
           id: 'inverted-cycle',
@@ -398,7 +494,7 @@ describe('App', () => {
 
     const weeklyCard = within(container.querySelector('article[aria-label^="周限额"]')!);
     expect(weeklyCard.queryByText('预计可撑到重置')).toBeNull();
-    expect(weeklyCard.getByText(/建议剩余 ≥ \d+%/)).toBeTruthy();
+    expect(weeklyCard.getByText(/建议 ≥ \d+%/)).toBeTruthy();
   });
 
   it('removes the fixed forecast footer when a dashboard event clears forecasts', async () => {

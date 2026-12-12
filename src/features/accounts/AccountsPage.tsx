@@ -27,6 +27,7 @@ import { formatDateTime } from '@/shared/format';
 import { useForecastClock } from '@/features/usage/forecastPresentation';
 
 import { accountTitle } from './accountPresentation';
+import { AccountLookupStatus } from './AccountLookupStatus';
 import { AccountCard } from './AccountCard';
 import { CopyButton } from './CopyButton';
 function LoginSource({ source, accounts }: { source?: CodexLoginSource; accounts: Account[] }) {
@@ -106,10 +107,13 @@ function LoginSource({ source, accounts }: { source?: CodexLoginSource; accounts
 
 export default function AccountsPage() {
   const { t } = useTranslation();
-  const { accounts, selectedId, codexLogin } = useAccounts();
+  const { accounts, selectedId, codexLogin, loadState } = useAccounts();
   const now = useForecastClock();
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ text: string; severity: 'error' | 'success' | 'warning' } | null>(
+    null,
+  );
+  const reportError = (error: unknown) => setMessage({ text: accountError(error), severity: 'error' });
   const [signingIn, setSigningIn] = useState(false);
   useEffect(() => {
     let mounted = true;
@@ -131,19 +135,19 @@ export default function AccountsPage() {
     setSigningIn(true);
     try {
       await accountActions.login();
-      setMessage(t('feature.loginDone'));
+      setMessage({ text: t('feature.loginDone'), severity: 'success' });
     } catch (error) {
-      setMessage(accountError(error));
+      reportError(error);
     } finally {
       setSigningIn(false);
     }
   };
   const [restore, setRestore] = useState(false);
   useEffect(() => {
-    void refreshAccounts().catch(() => setMessage(t('feature.failed')));
-  }, [t]);
+    void refreshAccounts().catch(() => {});
+  }, []);
   return (
-    <Stack spacing={2.5}>
+    <Stack spacing={2}>
       <Stack
         direction="row"
         sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}
@@ -159,12 +163,9 @@ export default function AccountsPage() {
             })}
           </Typography>
         </Box>
-        <Stack direction="row" spacing={0.5}>
+        <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75 }}>
           {signingIn ? (
-            <Button
-              size="small"
-              onClick={() => void accountActions.cancelLogin().catch((e) => setMessage(accountError(e)))}
-            >
+            <Button size="small" onClick={() => void accountActions.cancelLogin().catch(reportError)}>
               {t('feature.cancelLogin')}
             </Button>
           ) : (
@@ -182,11 +183,14 @@ export default function AccountsPage() {
               void accountActions
                 .import()
                 .then((r) =>
-                  setMessage(
-                    `${t('feature.imported', { count: r.imported })}${r.errors.length ? ` · ${r.errors.map(accountError).join(' · ')}` : ''}`,
-                  ),
+                  setMessage({
+                    text: [t('feature.imported', { count: r.imported }), ...r.errors.map(accountError)].join(
+                      ' · ',
+                    ),
+                    severity: r.errors.length ? (r.imported ? 'warning' : 'error') : 'success',
+                  }),
                 )
-                .catch((e) => setMessage(accountError(e)))
+                .catch(reportError)
                 .finally(() => setBusy(false));
             }}
           >
@@ -201,24 +205,27 @@ export default function AccountsPage() {
           </Tooltip>
         </Stack>
       </Stack>
-      <LoginSource source={codexLogin} accounts={accounts} />
+      {loadState !== 'error' && loadState !== 'loading' && (
+        <LoginSource source={codexLogin} accounts={accounts} />
+      )}
       {message && (
-        <Alert severity="info" onClose={() => setMessage(null)}>
-          {message}
+        <Alert severity={message.severity} onClose={() => setMessage(null)}>
+          {message.text}
         </Alert>
       )}
-      {!accounts.length && <Alert severity="info">{t('feature.empty')}</Alert>}
+      <AccountLookupStatus />
       <Grid container spacing={2}>
-        {accounts.map((account) => (
-          <Grid key={account.id} size={{ xs: 12, lg: 6 }} sx={{ minWidth: 0 }}>
-            <AccountCard
-              account={account}
-              selected={account.id === selectedId}
-              codexMatched={account.id === codexLogin?.matchedAccountId}
-              now={now}
-            />
-          </Grid>
-        ))}
+        {loadState !== 'error' &&
+          accounts.map((account) => (
+            <Grid key={account.id} size={{ xs: 12, lg: 6 }} sx={{ minWidth: 0 }}>
+              <AccountCard
+                account={account}
+                selected={account.id === selectedId}
+                codexMatched={account.id === codexLogin?.matchedAccountId}
+                now={now}
+              />
+            </Grid>
+          ))}
       </Grid>
       <Dialog open={restore} onClose={() => !busy && setRestore(false)}>
         <DialogTitle>{t('feature.restore')}</DialogTitle>
@@ -233,8 +240,8 @@ export default function AccountsPage() {
               setBusy(true);
               void accountActions
                 .restore()
-                .then(() => setMessage(t('feature.restored')))
-                .catch((e) => setMessage(accountError(e)))
+                .then(() => setMessage({ text: t('feature.restored'), severity: 'success' }))
+                .catch(reportError)
                 .finally(() => {
                   setBusy(false);
                   setRestore(false);

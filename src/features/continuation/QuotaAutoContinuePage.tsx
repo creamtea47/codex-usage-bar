@@ -1,3 +1,4 @@
+import { SwitchRow } from '@/shared/SwitchRow';
 import { ModelPicker } from '@/features/accounts/ModelPicker';
 import { useAccounts } from '@/features/accounts/accountStore';
 import { ResponsePanel } from './ResponsePanel';
@@ -12,10 +13,8 @@ import {
   DialogContent,
   DialogTitle,
   Divider,
-  FormControlLabel,
   Paper,
   Stack,
-  Switch,
   Typography,
 } from '@mui/material';
 import { useState } from 'react';
@@ -50,7 +49,8 @@ export default function QuotaAutoContinuePage({
   onSetEnabled,
   onTest,
 }: QuotaAutoContinuePageProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const locale = language === 'system' ? i18n.language : language;
   const accounts = useAccounts();
   const account = accounts.accounts.find((a) => a.id === accounts.selectedId);
   const [confirmAction, setConfirmAction] = useState<'enable' | 'test' | null>(null);
@@ -70,7 +70,7 @@ export default function QuotaAutoContinuePage({
 
   return (
     <>
-      <Stack spacing={2.5}>
+      <Stack spacing={2}>
         <Box>
           <Typography component="h1" variant="h5" sx={{ fontWeight: 800 }}>
             {t('settings.quotaAutoContinue.title')}
@@ -80,35 +80,29 @@ export default function QuotaAutoContinuePage({
           </Typography>
         </Box>
 
-        {account && (
-          <Paper variant="outlined" sx={{ p: 2 }}>
-            <ModelPicker key={`${account.id}-${account.model ?? ''}`} account={account} disabled={busy} />
-          </Paper>
-        )}
         <Paper variant="outlined" sx={{ p: 2 }}>
           <Stack spacing={1.25}>
-            <FormControlLabel
-              control={
-                <Switch
-                  checked={account?.autoContinue ?? status?.enabled ?? enabled}
-                  disabled={busy}
-                  onChange={(event) => {
-                    if (event.target.checked) setConfirmAction('enable');
-                    else void onSetEnabled(false);
-                  }}
-                />
-              }
+            <SwitchRow
               label={t('settings.quotaAutoContinue.enabled')}
+              detail={t('settings.quotaAutoContinue.enabledDescription')}
+              checked={account?.autoContinue ?? status?.enabled ?? enabled}
+              disabled={busy}
+              onChange={(next) => {
+                if (next) setConfirmAction('enable');
+                else void onSetEnabled(false);
+              }}
             />
-            <Typography variant="caption" color="text.secondary" sx={{ pl: 4 }}>
-              {t('settings.quotaAutoContinue.enabledDescription')}
-            </Typography>
             <Alert severity="warning" variant="outlined">
               {t('settings.quotaAutoContinue.realRequestWarning')}
             </Alert>
           </Stack>
         </Paper>
 
+        {account && (
+          <Paper variant="outlined" sx={{ p: 2 }}>
+            <ModelPicker key={`${account.id}-${account.model ?? ''}`} account={account} disabled={busy} />
+          </Paper>
+        )}
         <Paper variant="outlined" sx={{ p: 2 }}>
           <Stack spacing={1.25} divider={<Divider flexItem />}>
             <StatusRow
@@ -117,11 +111,11 @@ export default function QuotaAutoContinuePage({
             />
             <StatusRow
               label={t('settings.quotaAutoContinue.targetResetAt')}
-              value={formatDateTime(status?.targetResetAt ?? null, language)}
+              value={formatDateTime(status?.targetResetAt ?? null, locale)}
             />
             <StatusRow
               label={t('settings.quotaAutoContinue.nextAttemptAt')}
-              value={formatDateTime(status?.nextAttemptAt ?? null, language)}
+              value={formatDateTime(status?.nextAttemptAt ?? null, locale)}
             />
             <StatusRow
               label={t('settings.quotaAutoContinue.attemptedCount')}
@@ -130,15 +124,15 @@ export default function QuotaAutoContinuePage({
             <StatusRow label={t('settings.quotaAutoContinue.lastTriggerReason')} value={triggerReason} />
             <StatusRow
               label={t('settings.quotaAutoContinue.lastResetDetectedAt')}
-              value={formatDateTime(status?.lastResetDetectedAt ?? null, language)}
+              value={formatDateTime(status?.lastResetDetectedAt ?? null, locale)}
             />
             <StatusRow
               label={t('settings.quotaAutoContinue.lastAutomaticResult')}
-              value={formatResult(automaticResult, language, t)}
+              value={formatResult(automaticResult, locale, t)}
             />
             <StatusRow
               label={t('settings.quotaAutoContinue.lastManualResult')}
-              value={formatResult(status?.lastManualResult ?? null, language, t)}
+              value={formatResult(status?.lastManualResult ?? null, locale, t)}
             />
           </Stack>
         </Paper>
@@ -218,7 +212,7 @@ function automaticResultWithLegacyFallback(
 type Translator = ReturnType<typeof useTranslation>['t'];
 
 /** 将固定错误码和脱敏元数据合并为单行结果，不展示请求正文或模型回复。 */
-function formatResult(result: QuotaAutoContinueResult | null, language: Language, t: Translator): string {
+function formatResult(result: QuotaAutoContinueResult | null, language: string, t: Translator): string {
   if (!result) return t('common.unavailable');
   const occurredAt = result.successAt ?? result.attemptedAt;
   const date = formatDateTime(occurredAt, language);
@@ -240,11 +234,11 @@ function formatResult(result: QuotaAutoContinueResult | null, language: Language
 
 function StatusRow({ label, value }: { label: string; value: string }) {
   return (
-    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={0.5} sx={{ justifyContent: 'space-between' }}>
-      <Typography variant="body2" color="text.secondary">
+    <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'baseline', gap: 2 }}>
+      <Typography variant="body2" color="text.secondary" sx={{ flexShrink: 0, maxWidth: '42%' }}>
         {label}
       </Typography>
-      <Typography variant="body2" sx={{ fontWeight: 650, overflowWrap: 'anywhere' }}>
+      <Typography variant="body2" sx={{ fontWeight: 650, overflowWrap: 'anywhere', textAlign: 'right' }}>
         {value}
       </Typography>
     </Stack>

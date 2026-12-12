@@ -1,5 +1,4 @@
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
-import QueryStatsRoundedIcon from '@mui/icons-material/QueryStatsRounded';
 import StorageRoundedIcon from '@mui/icons-material/StorageRounded';
 import {
   Alert,
@@ -23,29 +22,21 @@ import {
   useTheme,
   type AlertColor,
 } from '@mui/material';
-import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
-import { DesktopDatePicker } from '@mui/x-date-pickers/DesktopDatePicker';
-import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
-import { enUS, zhCN } from '@mui/x-date-pickers/locales';
-import type { DateValidationError, PickerChangeHandlerContext } from '@mui/x-date-pickers/models';
-import dayjs, { type Dayjs } from 'dayjs';
-import 'dayjs/locale/zh-cn';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { formatDateTime } from '@/shared/format';
-import {
-  buildCustomHistoryRequest,
-  defaultCustomHistoryDates,
-  hasPartialHistoryCoverage,
-  validateCustomHistoryDates,
-  type CustomHistoryDateIssue,
-} from './historyRange';
+import { buildCustomHistoryRequest, hasPartialHistoryCoverage } from './historyRange';
+import type { CustomHistoryDates } from './CustomHistoryForm';
 import type { UsageHistoryPreset, UsageHistoryRequest } from '@/contracts/history';
 
 import { languageForFormatting, fallbackWindowLabel, type TrendsTranslationKey } from './chartData';
 import { useHistoryQuery, type HistoryQuerySource } from './useHistoryQuery';
 import { SeriesCard } from './SeriesCard';
+
+// The dialog mounts its content only when opened. Preset ranges need no date picker or adapter.
+const CustomHistoryForm = lazy(() => import('./CustomHistoryForm'));
+
 export interface TrendsPageProps extends HistoryQuerySource {
   accountId?: string | null;
   historyEnabled: boolean;
@@ -61,20 +52,6 @@ interface Feedback {
 }
 
 type RangeChoice = UsageHistoryPreset | 'custom';
-
-function pickerIssue(error: DateValidationError): CustomHistoryDateIssue | null {
-  if (error === null) return null;
-  if (error === 'disableFuture' || error === 'maxDate') return 'future';
-  return 'invalidEnd';
-}
-
-function customIssueKey(issue: CustomHistoryDateIssue): TrendsTranslationKey {
-  if (issue === 'future') return 'trends.custom.error.future';
-  if (issue === 'reversed') return 'trends.custom.error.reversed';
-  if (issue === 'emptyToday') return 'trends.custom.error.emptyToday';
-  if (issue === 'missingStart' || issue === 'missingEnd') return 'trends.custom.error.required';
-  return 'trends.custom.error.invalid';
-}
 
 /** Lazy-load this default export from SettingsWindow so Recharts stays out of the main-card chunk. */
 export default function TrendsPage({
@@ -104,12 +81,7 @@ export default function TrendsPage({
   const [isMutating, setIsMutating] = useState(false);
   const [isClearDialogOpen, setIsClearDialogOpen] = useState(false);
   const [isCustomDialogOpen, setIsCustomDialogOpen] = useState(false);
-  const [appliedCustomDates, setAppliedCustomDates] = useState<{ start: Dayjs; end: Dayjs } | null>(null);
-  const initialCustomDates = useMemo(() => defaultCustomHistoryDates(now()), [now]);
-  const [draftStart, setDraftStart] = useState<Dayjs | null>(() => dayjs(initialCustomDates.start));
-  const [draftEnd, setDraftEnd] = useState<Dayjs | null>(() => dayjs(initialCustomDates.end));
-  const [startPickerError, setStartPickerError] = useState<DateValidationError>(null);
-  const [endPickerError, setEndPickerError] = useState<DateValidationError>(null);
+  const [appliedCustomDates, setAppliedCustomDates] = useState<CustomHistoryDates | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
   const customTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -168,16 +140,9 @@ export default function TrendsPage({
     }
   };
 
-  const isEmpty = !isLoading && !loadFailed && (history?.series.length ?? 0) === 0;
+  const isEmpty =
+    !isLoading && !loadFailed && history?.storageStatus !== 'unavailable' && history?.series.length === 0;
   const rangeChoice: RangeChoice = request.kind === 'preset' ? request.preset : 'custom';
-  const draftValidation = validateCustomHistoryDates(
-    draftStart?.toDate() ?? null,
-    draftEnd?.toDate() ?? null,
-    now(),
-  );
-  const derivedPickerIssue = pickerIssue(startPickerError) ?? pickerIssue(endPickerError);
-  const customIssue = derivedPickerIssue ?? draftValidation.issue;
-  const customHelperText = customIssue ? translate(customIssueKey(customIssue)) : ' ';
   const isPartialCoverage = history
     ? hasPartialHistoryCoverage({
         truncatedByRetention: history.truncatedByRetention,
@@ -192,32 +157,18 @@ export default function TrendsPage({
     setRequest({ kind: 'preset', preset });
   };
 
-  const openCustomRange = () => {
-    const fallback = defaultCustomHistoryDates(now());
-    setDraftStart(appliedCustomDates?.start ?? dayjs(fallback.start));
-    setDraftEnd(appliedCustomDates?.end ?? dayjs(fallback.end));
-    setStartPickerError(null);
-    setEndPickerError(null);
-    setIsCustomDialogOpen(true);
-  };
-
   const selectedIndex = Math.max(0, history?.series.findIndex((series) => series.windowId === windowId) ?? 0);
   const selectedSeries = history?.series[selectedIndex];
 
-  const applyCustomRange = () => {
-    const applyInstant = now();
-    const start = draftStart?.toDate() ?? null;
-    const end = draftEnd?.toDate() ?? null;
-    const validation = validateCustomHistoryDates(start, end, applyInstant);
-    if (!start || !end || !validation.valid || startPickerError || endPickerError) return;
-    setAppliedCustomDates({ start: draftStart!, end: draftEnd! });
+  const applyCustomRange = (dates: CustomHistoryDates, applyInstant: Date) => {
+    setAppliedCustomDates(dates);
     changeRange();
-    setRequest(buildCustomHistoryRequest(start, end, applyInstant));
+    setRequest(buildCustomHistoryRequest(dates.start, dates.end, applyInstant));
     setIsCustomDialogOpen(false);
   };
 
   return (
-    <Stack component="section" spacing={2.25} aria-labelledby="trends-page-title">
+    <Stack component="section" spacing={2} aria-labelledby="trends-page-title">
       <Stack
         direction={{ xs: 'column', md: 'row' }}
         spacing={1.5}
@@ -225,8 +176,7 @@ export default function TrendsPage({
       >
         <Box>
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-            <QueryStatsRoundedIcon color="primary" />
-            <Typography id="trends-page-title" variant="h5" sx={{ fontWeight: 800 }}>
+            <Typography id="trends-page-title" component="h1" variant="h5" sx={{ fontWeight: 800 }}>
               {translate('trends.title')}
             </Typography>
           </Stack>
@@ -240,34 +190,27 @@ export default function TrendsPage({
           value={rangeChoice}
           onChange={(_, nextChoice: RangeChoice | null) => {
             if (!nextChoice) {
-              if (rangeChoice === 'custom') openCustomRange();
+              if (rangeChoice === 'custom') setIsCustomDialogOpen(true);
               return;
             }
-            if (nextChoice === 'custom') openCustomRange();
+            if (nextChoice === 'custom') setIsCustomDialogOpen(true);
             else selectPreset(nextChoice);
           }}
           aria-label={translate('trends.range.aria')}
           sx={{
             alignSelf: { xs: 'stretch', md: 'auto' },
             display: 'grid',
-            gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(5, auto)' },
+            gridTemplateColumns: 'repeat(5, minmax(0, auto))',
             '& .MuiToggleButtonGroup-grouped': {
               minWidth: 0,
+              py: 0.7,
+              lineHeight: 1.35,
               m: 0,
               border: 1,
               borderColor: 'divider',
               borderRadius: 0,
-              '&:nth-of-type(1)': {
-                borderTopLeftRadius: 10,
-                borderBottomLeftRadius: { md: 10 },
-              },
-              '&:nth-of-type(2)': { borderTopRightRadius: { xs: 10, md: 0 } },
-              '&:nth-of-type(5)': {
-                gridColumn: { xs: '1 / -1', md: 'auto' },
-                borderBottomLeftRadius: { xs: 10, md: 0 },
-                borderBottomRightRadius: 10,
-                borderTopRightRadius: { md: 10 },
-              },
+              '&:first-of-type': { borderTopLeftRadius: 7, borderBottomLeftRadius: 7 },
+              '&:last-of-type': { borderBottomRightRadius: 7, borderTopRightRadius: 7 },
             },
           }}
         >
@@ -286,9 +229,9 @@ export default function TrendsPage({
       <Card variant="outlined">
         <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
           <Stack
-            direction={{ xs: 'column', sm: 'row' }}
-            spacing={2}
-            sx={{ justifyContent: 'space-between', alignItems: { xs: 'stretch', sm: 'center' } }}
+            direction={{ xs: 'column', md: 'row' }}
+            spacing={1.25}
+            sx={{ justifyContent: 'space-between', alignItems: { xs: 'stretch', md: 'center' } }}
           >
             <Stack direction="row" spacing={1.25} sx={{ alignItems: 'flex-start' }}>
               <StorageRoundedIcon color="primary" sx={{ mt: 0.2 }} />
@@ -301,7 +244,16 @@ export default function TrendsPage({
                 </Typography>
               </Box>
             </Stack>
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexShrink: 0 }}>
+            <Stack
+              direction="row"
+              sx={{
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                gap: 1,
+                flexShrink: 0,
+              }}
+            >
               <FormControlLabel
                 sx={{ m: 0 }}
                 control={
@@ -325,9 +277,11 @@ export default function TrendsPage({
               </Button>
             </Stack>
           </Stack>
-          <Alert severity={historyEnabled ? 'info' : 'warning'} sx={{ mt: 1.5 }}>
-            {translate(historyEnabled ? 'trends.collection.enabled' : 'trends.collection.disabled')}
-          </Alert>
+          {!historyEnabled && (
+            <Alert severity="warning" sx={{ mt: 1.5 }}>
+              {translate('trends.collection.disabled')}
+            </Alert>
+          )}
         </CardContent>
       </Card>
 
@@ -401,6 +355,7 @@ export default function TrendsPage({
                 size="small"
                 value={selectedIndex}
                 aria-label={translateAny('feature.quotaWindow')}
+                sx={{ flexWrap: 'wrap' }}
                 onChange={(_, index: number | null) => {
                   if (index !== null) setWindowId(history.series[index].windowId);
                 }}
@@ -441,80 +396,35 @@ export default function TrendsPage({
         }}
       >
         <DialogTitle id="custom-history-dialog-title">{translate('trends.custom.dialogTitle')}</DialogTitle>
-        <DialogContent>
-          <Typography
-            id="custom-history-dialog-description"
-            variant="body2"
-            color="text.secondary"
-            sx={{ mb: 2 }}
-          >
-            {translate('trends.custom.dialogDescription')}
-          </Typography>
-          <LocalizationProvider
-            dateAdapter={AdapterDayjs}
-            adapterLocale={language === 'zh-CN' ? 'zh-cn' : 'en'}
-            localeText={
-              (language === 'zh-CN' ? zhCN : enUS).components.MuiLocalizationProvider.defaultProps.localeText
-            }
-          >
-            <Box
-              sx={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
-                gap: 2,
-                pt: 0.5,
-              }}
-            >
-              <DesktopDatePicker
-                label={translate('trends.custom.startLabel')}
-                value={draftStart}
-                onChange={(value, context: PickerChangeHandlerContext<DateValidationError>) => {
-                  setDraftStart(value);
-                  setStartPickerError(context.validationError);
-                }}
-                onError={setStartPickerError}
-                maxDate={dayjs(now())}
-                timezone="system"
-                autoFocus
-                slotProps={{
-                  textField: {
-                    id: 'custom-history-start-date',
-                    fullWidth: true,
-                    size: 'small',
-                    error: customIssue !== null,
-                    helperText: customHelperText,
-                  },
-                }}
-              />
-              <DesktopDatePicker
-                label={translate('trends.custom.endLabel')}
-                value={draftEnd}
-                onChange={(value, context: PickerChangeHandlerContext<DateValidationError>) => {
-                  setDraftEnd(value);
-                  setEndPickerError(context.validationError);
-                }}
-                onError={setEndPickerError}
-                maxDate={dayjs(now())}
-                timezone="system"
-                slotProps={{
-                  textField: {
-                    id: 'custom-history-end-date',
-                    fullWidth: true,
-                    size: 'small',
-                    error: customIssue !== null,
-                    helperText: ' ',
-                  },
-                }}
-              />
-            </Box>
-          </LocalizationProvider>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setIsCustomDialogOpen(false)}>{translate('trends.custom.cancel')}</Button>
-          <Button variant="contained" disabled={customIssue !== null} onClick={applyCustomRange}>
-            {translate('trends.custom.apply')}
-          </Button>
-        </DialogActions>
+        <Typography
+          id="custom-history-dialog-description"
+          variant="body2"
+          color="text.secondary"
+          sx={{ px: 3, mb: 2 }}
+        >
+          {translate('trends.custom.dialogDescription')}
+        </Typography>
+        <Suspense
+          fallback={
+            <>
+              <DialogContent>
+                <LinearProgress aria-label={translate('trends.custom.dialogTitle')} />
+              </DialogContent>
+              <DialogActions>
+                <Button onClick={() => setIsCustomDialogOpen(false)}>
+                  {translate('trends.custom.cancel')}
+                </Button>
+              </DialogActions>
+            </>
+          }
+        >
+          <CustomHistoryForm
+            appliedDates={appliedCustomDates}
+            now={now}
+            onCancel={() => setIsCustomDialogOpen(false)}
+            onApply={applyCustomRange}
+          />
+        </Suspense>
       </Dialog>
 
       <Dialog
