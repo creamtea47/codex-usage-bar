@@ -1,56 +1,41 @@
-# Screenshot notes / 截图记录
+# CodexUsageBar v0.10.0 · Screenshots / 截图
 
-[English README](../README.md) · [中文 README](../README-zh.md)
+[English README](../README.md) · [中文 README](../README-zh.md) · [Release notes / 更新说明](releases/v0.10.0.md)
 
-## v0.8 系列 / macOS
-
-以下截图来自隔离运行的 macOS WKWebView，使用合成账号和本机模拟用量。轻量模式截图中的延时为测试设置，内存值为该次实测。
-
-- [Plus 挂件与两种额度的建议刻度](images/plus-widget-zh.png)
-- [历史范围与周额度切换](images/plus-trends-zh.png)
-- [轻量模式与内存对比](images/lightweight-zh.png)
-
-## v0.7.0 additions / 新增截图
-
-2026-09-23：直接复用 v0.7.0 React 组件，通过隔离的浏览器入口使用合成账号和额度数据。未读取真实凭证或发送上游请求。这些图片展示界面，不替代原生窗口或接口验收。
-
-- [紧凑主窗 / Chinese compact card](images/compact-main-zh.png)：340 × 296，中文浅色。
-- [Compact card / 英文紧凑主窗](images/compact-main-en.png)：460 × 296，英文深色。
-- [账号与重置卡有效期 / Accounts and credit expiry](images/accounts-credits-zh.png)：1000 × 840，中文浅色。
-
-下方保留 v0.6.2 的设置页及历史界面示例。
-
-## Capture / 拍摄来源
-
-- Date / 日期：2026-09-12（Asia/Shanghai）。
-- UI version / 界面版本：v0.6.2，source commit `360b3aa`。
-- Method / 方法：Playwright + Chromium，运行本地 Vite 页面，直接复用仓库的 React 界面组件。使用隔离的文档入口，以合成数据替换 Rust IPC；不读取认证文件、不访问账户接口、不触发真实通知或模型请求。
-- Data / 数据：`d***@example.com`、84% / 68% 剩余额度、趋势曲线及排期均为示例；通知与自动接续开关展示的是示例配置，不是首次安装默认值。
-- Scope / 范围：browser-rendered UI screenshots, not native desktop or delivery acceptance. 这些图片用于展示界面，不作为 Windows/macOS 原生窗口、通知投递或自动接续成功的验证证据。
-- Viewport / 视口：主卡 520 × 440；设置页宽 1120，高度按内容调整，完整展示页面。
-
-## Gallery / 文件清单
-
-Each view has English (`-en`) and Simplified Chinese (`-zh`) captures. 每组各含中英文两张，共 14 张。
-
-| View / 页面 | English | 中文 |
+| View / 页面 | English | 简体中文 |
 | --- | --- | --- |
-| Light card / 浅色卡片 | [PNG](images/dashboard-light-en.png) | [PNG](images/dashboard-light-zh.png) |
-| Dark card / 深色卡片 | [PNG](images/dashboard-dark-en.png) | [PNG](images/dashboard-dark-zh.png) |
-| Display / 显示 | [PNG](images/display-en.png) | [PNG](images/display-zh.png) |
-| Notifications / 通知 | [PNG](images/notifications-en.png) | [PNG](images/notifications-zh.png) |
-| Trends / 趋势 | [PNG](images/trends-en.png) | [PNG](images/trends-zh.png) |
-| Auto-continuation / 自动接续 | [PNG](images/auto-continue-en.png) | [PNG](images/auto-continue-zh.png) |
-| About / 关于与更新 | [PNG](images/about-en.png) | [PNG](images/about-zh.png) |
+| Compact widget / 紧凑挂件 | [PNG](images/compact-main-en.png) | [PNG](images/compact-main-zh.png) |
+| Light widget / 浅色挂件 | [PNG](images/dashboard-light-en.png) | [PNG](images/dashboard-light-zh.png) |
+| Dark widget and extra credits / 深色挂件与额外额度 | [PNG](images/dashboard-dark-en.png) | [PNG](images/dashboard-dark-zh.png) |
+| Tray menu / 托盘菜单 | [PNG](images/tray-en.png) | [PNG](images/tray-zh.png) |
+| Last reading and retry timer / 上次额度与重试倒计时 | [PNG](images/retry-en.png) | [PNG](images/retry-zh.png) |
+| Accounts and expiry / 账号与重置卡有效期 | [PNG](images/accounts-credits-en.png) | [PNG](images/accounts-credits-zh.png) |
+| Display and lightweight mode / 显示与轻量模式 | [PNG](images/display-en.png) | [PNG](images/display-zh.png) |
+| Data and refresh / 数据与刷新 | [PNG](images/refresh-en.png) | [PNG](images/refresh-zh.png) |
+| Notifications and recurrence / 通知与重复间隔 | [PNG](images/notifications-en.png) | [PNG](images/notifications-zh.png) |
+| Trends and usage cycles / 趋势与用量周期 | [PNG](images/trends-en.png) | [PNG](images/trends-zh.png) |
+| Auto-continuation / 额度自动接续 | [PNG](images/auto-continue-en.png) | [PNG](images/auto-continue-zh.png) |
+| Startup / 启动 | [PNG](images/startup-en.png) | [PNG](images/startup-zh.png) |
+| About and updates / 关于与更新 | [PNG](images/about-en.png) | [PNG](images/about-zh.png) |
 
-## UI sources / 对应源码
+## 如何复现
 
-- [WidgetWindow.tsx](../src/app/WidgetWindow.tsx)：主卡。
-- [SettingsWindow.tsx](../src/app/SettingsWindow.tsx)：设置导航、显示与更新。
-- [NotificationsPage.tsx](../src/features/notifications/NotificationsPage.tsx)：通知规则。
-- [TrendsPage.tsx](../src/features/history/TrendsPage.tsx)：趋势与采集控制。
-- [QuotaAutoContinuePage.tsx](../src/features/continuation/QuotaAutoContinuePage.tsx)：接续状态与确认界面。
+在已安装 Google Chrome 的开发环境运行以下命令。首次运行前需安装项目依赖。
 
-## README structure references / 文档结构参考
+```sh
+pnpm install --frozen-lockfile
+pnpm screenshots
+```
 
-参考 [CodexBar](https://github.com/steipete/CodexBar/blob/main/README.md) 的用途、安装与功能组织方式，以及 [PowerToys](https://github.com/microsoft/PowerToys/blob/main/README.md) 的下载入口和详细文档分层。仅借鉴信息组织，功能说明依据本项目源码。
+- [截图脚本](../scripts/capture-ui.mjs)在本地运行 Vite 和无头 Chrome，使用项目的实际 React 组件。[演示数据](../scripts/screenshots/fixture.mjs)替代桌面接口，页面只允许访问本地服务。演示时间固定为上海时间 2026/12/13 14:00。账号、额度、开关及排期均为示例。
+- 命令更新 24 张中英文挂件和设置截图。另用 `node scripts/capture-ui.mjs` 可预览到 `artifacts/screenshots/`。挂件宽 340 或 460 像素，设置页按内容扩高。另检查高度 260 的双额度挂件和 620 × 420 的设置窗口。
+- 两张托盘截图单独制作。使用同一组演示数据、Rust 摘要格式和菜单文案，在 macOS 原生 AppKit 菜单中展示，仅截取该菜单窗口。不可点击的摘要行由系统淡化。
+- 截图不读取真实凭据、不发送系统通知或模型请求。原生安装、权限与通知投递需单独验证。
+
+## Reproducing the gallery
+
+Run the commands above with Google Chrome installed. The [capture script](../scripts/capture-ui.mjs) runs the production React components in headless Chrome on a local Vite server. A [fixture](../scripts/screenshots/fixture.mjs) replaces the desktop APIs. The page can only reach the local server. The clock is fixed at 14:00 in Shanghai on December 13, 2026. The account, balances, switches and schedules are examples.
+
+The command refreshes 24 English and Chinese widget and settings images. Run `node scripts/capture-ui.mjs` to preview them under `artifacts/screenshots/`. The widget is 340 or 460 pixels wide. Settings expand vertically to fit the active page. Additional checks cover both quota windows at 260 pixels high and settings at 620 × 420.
+
+The two tray images were captured separately using the same sample data, Rust summary formatter and menu labels in an isolated native macOS AppKit menu. Only the menu window was captured. macOS dims its informational rows. No real credentials, system alerts or model requests were used. Native installation, permissions and notification delivery require separate checks.

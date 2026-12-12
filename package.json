@@ -19,6 +19,7 @@
     "lint": "eslint . --max-warnings=0 && node scripts/check-architecture.mjs",
     "test": "vitest run && node --test scripts/generate-updater-manifest.node-test.mjs",
     "test:watch": "vitest",
+    "screenshots": "node scripts/capture-ui.mjs docs/images",
     "tauri": "tauri"
   },
   "dependencies": {
@@ -49,6 +50,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.3",
     "jsdom": "^27.4.0",
+    "playwright-core": "1.62.1",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.65.0",
     "vite": "^8.2.0",

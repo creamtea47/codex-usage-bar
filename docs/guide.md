@@ -1,149 +1,122 @@
-# Technical guide
+# CodexUsageBar v0.10.0 guide
 
-[Back to README](../README.md)
+[README](../README.md) · [简体中文](guide-zh.md) · [Architecture](architecture.md) · [IPC reference](ipc.md) · [Screenshot instructions](screenshots.md)
 
-## Plus limits, browser sign-in and lightweight mode
+## Sign in and choose an account
 
-- The widget calculates the suggested remaining quota from the time left in each window. Two hours left in a five-hour window gives a 40% target. In Trends, choose the history range and the quota window independently. The solid line is observed quota and the dashed line is the suggested balance.
-- In Accounts, choose Sign in and import to authenticate in the system browser. Signing in again updates the managed credentials and preserves history and preferences. Apply to Codex separately controls the local binding.
-- Enable system notifications and grant OS permission to receive reset-credit, extra-credit and connection alerts. All three categories default to enabled. Upgrades retain explicit preferences. The first balance establishes a baseline. Each outage produces at most one disconnect alert, followed by recovery after a successful usage read.
-- In Display, enter lightweight mode immediately or enable a timer after both windows are hidden (10 minutes by default). Reopening a window cancels the timer. The tray can recreate either window and reports the latest measured memory change and its scope.
-- On macOS, proxy and network changes trigger fresh usage reads, including when a proxy application starts after the widget.
+Open **Settings → Accounts** from the widget. If no account registry exists, the app looks for `auth.json` beside the executable, then in `CODEX_HOME`, then in `~/.codex`.
 
-## Usage
+- **Sign in and import** opens the system browser for OAuth with PKCE. Rust receives the callback on `localhost:1455`. One sign-in can run at a time. Cancel a pending sign-in or start again after the five-minute timeout. Signing in again for the same account replaces its managed session and keeps its notes, preferences and history. The new session is independent of the Codex login file.
+- **Import from files** accepts multiple `auth.json` files through the native file picker. The app keeps restricted copies and leaves the originals in place. Managed sessions can refresh credentials within 30 minutes of expiry. Access-only credentials work until expiry. For a bound account, Codex handles renewal and the widget reads its file.
+- Select an account from the widget or Settings sidebar to change the view in both windows and the tray. Each monitored account refreshes independently. Pausing monitoring cancels its automatic refresh deadline. You can still refresh manually. Removing an account keeps its history and leaves Codex signed in.
 
-The card tries to load usage data immediately after launch. Use the top-right **Refresh** button to retry immediately, including while an automatic failure-backoff deadline is pending. The adjacent **Settings** button opens a separate window organized into **Accounts**, **Display**, **Data & refresh**, **Notifications**, **Trends**, **Quota Auto-Continuation**, **Startup**, and **About & updates**.
+Expand an account for its login method, token expiry, IDs and paths. The subscription date comes from the credentials and may need verification. **Codex login source** checks the file on disk. An open Codex session may still be using cached credentials.
 
-**Display** controls language, theme, always-on-top, and position / size lock. **Data & refresh** contains the fixed refresh interval and privacy explanation. **Notifications** contains OS permission, alert rules, quiet hours, and the test action. **Trends** switches among 24 hours, 7 days, rolling 30 days, all history, or a custom range covering any past dates; it also controls local collection and confirmed deletion for the current account. **Quota Auto-Continuation** shows the target reset, next attempt, consumed slots, the latest trigger reason, and separate sanitized results for automatic actions and manual tests. **Startup** controls autostart and close-to-tray behavior. Closing Settings only hides it; closing the main window hides to the tray by default, while tray **Quit** always exits.
+**Apply to Codex** and **Restore previous Codex credentials** are separate Windows actions for file-based credential storage. Exit Codex desktop, CLI and IDE sessions first. The app backs up and verifies the credentials and preserves `config.toml` and custom provider settings. Reopen Codex manually.
 
-Auto-continuation requires the app to remain running in the tray while the computer is awake. Resuming or restarting more than 30 minutes after the target marks that cycle missed; only the latest due slot runs, so earlier slots are never replayed back-to-back. **Test now** always requires a second confirmation, sends once, and never retries.
+## Read the tray and control the widget
 
-System notifications remain disabled until you turn them on and grant operating-system permission. The first successful snapshot establishes quota-rule baselines rather than immediately warning about an already-low window; the first observed reset-credit count and every account switch likewise establish a count baseline, and only a later increase for the same account alerts. Within one quota cycle, each enabled low-quota or pace event is sent once; a later `resetAt` starts a new cycle and can produce one reset notification. A reset-credit arrival can be merged with same-refresh quota events into one notification labeled with the account note with at most three window entries. Quiet hours use local time in the half-open `[start, end)` interval, including cross-midnight ranges, and suppressed events are not replayed. On Windows, notification name and icon behavior must be judged from an installed NSIS package; development notifications are not a release acceptance result.
+Left-click the tray icon to show the widget. Right-click to see the selected account’s masked email, plan and quota windows, open Settings or quit. A weekly row looks like this.
 
-Trend collection starts enabled for both new and upgraded installations. Only successful snapshots are sampled, with no age, point-count, or stream-count eviction: the newest 24 hours keep collected samples, days 1–7 use 15-minute buckets, days 7–32 use hourly buckets, and older history keeps the first and last point in each UTC-day bucket while preserving reset-cycle boundaries. **Today's consumption** always covers 00:00 through now in the system's local calendar day, independently of the selected chart range. Forecasting uses recent samples from the current cycle and reports **Collecting**, **Stable**, **Expected to run out before reset**, or **Expected to last until reset**. A reliable exhaustion time is rounded to 15 minutes and is never extrapolated past the quota reset. Turning collection off stops new samples without hiding or deleting existing charts and forecast details; **Clear history** permanently removes the current account's points after confirmation.
+> Weekly limit · 93% remaining · Target ≥ 71% · resets 2026/12/18
 
-**GitHub repository** opens only `https://github.com/creamtea47/codex-usage-bar`. **Copy sanitized diagnostics** writes a whitelist summary to the clipboard. **Report an issue** opens a separate GitHub Issue page and never appends diagnostics; inspect the copied summary before deciding whether to paste it. **View release notes** opens the tag page for a validated `X.Y.Z` application version and otherwise falls back to the repository's Releases page.
+**Target** is the percentage to keep for an even pace. It equals the time left divided by the full window duration, rounded to the nearest percent. With two hours left in a five-hour window, aim to keep 40%. Two days into a seven-day cycle, the target is 5/7, or 71%. A 93% balance is 22 percentage points above target.
 
-The app checks once shortly after launch and then at most every six hours by default; you can turn this off in Settings. Choose **Check for updates** when you want to check immediately:
+The tray recalculates locally as the rounded target changes, including in lightweight mode. It shows targets for active five-hour and weekly windows with valid start and reset times. Weekly dates use local `YYYY/MM/DD`. Short windows show `HH:mm` for today and include the date on other days. Actual balances change on successful usage reads.
 
-- When an update is available, a small green update icon appears in the card's upper-right corner. Clicking it opens the update page and confirmation dialog. Only clicking **Download and install** downloads the payload, verifies its signature, and hands it to the native installer.
-- Windows closes CodexUsageBar when installation starts; macOS restarts after replacing the app. The app never silently downloads, replaces, or restarts without confirmation.
-- A current build, network error, or signature-verification failure never affects the quota data already on screen. A signature failure cancels installation.
+- **Display** controls language, theme, always-on-top and the position and size lock. Enter lightweight mode immediately or set a timer for when both windows are hidden (10 minutes by default). Reopening a window cancels the timer. Lightweight mode releases both WebViews while Rust keeps monitoring. The tray can recreate either window and shows the latest memory measurement and its scope when available.
+- **Startup** controls autostart, silent startup and closing to the tray. Settings hides on close. Closing the widget hides it by default or exits if close-to-tray is disabled. Tray **Quit** stops the app and all background tasks.
+- **Data & refresh** offers 1, 3, 5, 10 or 30 minutes between reads, initially 1 minute. After failures the delay grows through 1, 3, 5, 10 and 30 minutes, then stays at 30 until success. The last good snapshot is marked stale. **Refresh** bypasses the wait. Success restores the selected interval.
 
-## Account cards and viewing selection
+## Set up alerts
 
-Cards use the full email as identity, with a plan chip, name/note, quota progress, and subscription date labeled as a credential record. Past subscription snapshots require verification. Expand account details for login method, user/account IDs, token expiry and the managed path; IDs and paths can be copied.
+In **Settings → Notifications**, turn on **Enable system notifications**, grant OS permission and try **Send test notification**. The master switch starts off. Individual rules start on and can be configured ahead of time. If system notifications are already on when you upgrade, the new expiry rule starts on too. You can turn it off separately.
 
-The viewing selector stays at the bottom of Settings navigation. The main window has an account icon between Refresh and Settings, with a masked-email menu. Neither selector changes the Codex login file. Codex login source re-reads the file and matches its identity independently of saved bindings or viewed accounts. This is a disk-file observation, not proof of a running session cache.
+### Reset-credit expiry
 
-Full emails, IDs and paths are returned only to the Settings window through get_accounts. Other windows omit details and codexLogin, and logs exclude this information. Existing usage responses and credentials supply the data without extra network requests; failures retain the latest successful information.
+1. Enable **Reset-credit expiry alerts**. Choose **1–30 days** in advance (default **3**). Each day means 24 hours before the precise expiry time.
+2. Choose **Once**, every **1–23 hours** or every **1–30 days**. The default is **Daily**, 24 hours after the previous successful submission to the OS.
+3. Keep the app running and monitoring enabled for that account. After a successful usage refresh with credits held, Rust checks expiry details in the background. A single notice gives the account, number of credits due and earliest local expiry. Checks never redeem credits or wake the computer.
 
-Reset credits show held and currently usable counts separately. The Accounts page loads their expiry details through a separate Settings-only GET, cached per account for five minutes and invalidated by held-count changes. The nearest expiry is always visible; the tooltip lists each expiry in local time. Missing dates stay unknown, and failed reads preserve previous details with a retry action. No credit redemption operation is provided.
+**Accounts** separates credits held from credits usable right now. Hover over the next expiry for individual dates. The page and background checks share a five-minute cache per account. A change in the held count invalidates it. A failed lookup keeps previous details visible for reference and offers a retry. Alerts require current details and skip used, expired or undated credits.
 
-## Accounts, range statistics and responses
+The app remembers successful alerts across restarts by account, expiry time and count. Additional credits with the same expiry can trigger another alert. **Quiet hours** are optional, initially 22:00–08:00 local time, including the start and excluding the end. Expiry checks resume on the next eligible refresh if the credits are still valid. Other alerts suppressed during quiet hours are skipped.
 
-Use **Accounts** to import multiple auth.json files, edit notes, pause monitoring and remove managed copies. Every enabled account refreshes independently; the shared selector chooses the account shown in the card and Settings. Removing managed credentials preserves history and does not sign Codex out.
+### Quota, credit arrivals and connectivity
 
-Click two chart points for interval duration and consumption; reverse selection works. Arrow keys move, Enter selects, Escape clears. Consumption is calculated from retained backend observations separately for each reset cycle: 80→20 followed by 100→70 after reset totals 90 percentage points. It is not token or monetary usage. Expand each cycle to page through 50 retained samples; partial coverage and historical precision are labeled. Current forecasts show time to exhaustion and time before reset. Past exhaustion is shown only when zero was observed, with the first-zero summary preserved during compaction.
+- The first successful reading sets the baseline. Low quota alerts once per cycle at or below 20% by default. Fast consumption alerts when a long window falls behind its target by 10 percentage points by default. Both thresholds are adjustable. A new five-hour cycle can alert again after the previous deadline passes and the reset time advances.
+- Confirmed weekly resets, increases in held reset credits and increases in extra credit balance or availability can trigger alerts. A credit arrival can share a notification with up to three quota windows for that account.
+- One outage produces at most one disconnect alert across monitored accounts. The notice gives the scheduled delay in minutes or seconds, such as “Retrying automatically in about 1 min.” A failed manual refresh on a paused account leaves the disconnect alert available to monitored accounts. The first successful read for a monitored account signals recovery. Without a scheduled retry the alert omits the delay.
 
-Each account selects an automatic or explicit model using a list or editable ID. There is no fixed old-model fallback. The latest automatic and manual results separately retain requested/reported model, HTTP status, duration, up to 8192 characters of text and sanitized errors. Only a completed event counts as success; uncertain delivery stops automatic replay. Legacy results indicate that text was not saved.
+## Inspect Trends
 
-The main window uses a short forecast line, with relative exhaustion and early-exhaustion durations in the tooltip. Trends and cycle rows retain the detailed forecast. Automatic height uses a 260px base plus 20px per visible advice row and section spacing; manually adjusted sizes retain control.
+Collection starts enabled. Each account has its own local history. Choose a quota window and a range of 24 hours, 7 days, 30 days, all history or custom dates. The solid line shows observed balances and the dashed line shows the target. **Today's consumption** always starts at local midnight.
 
-## Privacy and feature boundary
+Select two points in either order to measure duration and consumption. Use the arrow keys to move, Enter to select and Escape to clear. Consumption adds the drop within each cycle. A drop from 80% to 20%, then 100% to 70% after a reset, totals 90 percentage points. The chart shows up to 1,000 points per series. Expand a cycle to page through 50 retained samples at a time.
 
-- Rust handles credential files, native import dialogs, requests and writes. WebViews never receive tokens, authentication files, request headers or full upstream JSON.
-- Initial discovery uses the executable directory, CODEX_HOME/auth.json, then home .codex/auth.json. Imports copy credentials into the restricted application configuration directory at `accounts/<local-account-key>/auth.json`; ordinary imports leave the source untouched. Windows uses a restricted ACL; Unix uses 700/600 directory/file permissions.
-- Managed accounts refresh OAuth tokens within thirty minutes of expiry and atomically save rotated credentials. Access-only files work until expiry. For an account bound to Codex, Codex owns refresh and the tool reads back the latest file. Switching away synchronizes credentials before resuming managed refresh.
-- Applying/restoring Codex credentials is a separate Windows file-store action. Close Codex desktop, CLI and IDE sessions first, then reopen manually after replacement. Credentials are backed up and verified. Existing config.toml and custom-provider routing remain unchanged.
-- Account notes, monitoring and model choices are stored in accounts/accounts.json. Imported default emails are masked. Credential copies remain sensitive and must not be shared or committed.
-- Usage reads wham/usage. Auto-continuation sends fixed hi to Codex Responses only after opt-in or confirmed testing, with stream=true and store=false. It never automatically consumes reset credits or starts a browser OAuth login.
-- Per-account state, latest replies and reset-credit baselines live under accounts/<local-account-key>/. Legacy state migrates only when salted identity matches; unmatched originals remain. Replies are excluded from runtime/audit logs.
-- The original usage-history.json retains its salt and anonymous account partitions. Disabling collection keeps history; clearing affects the selected account only. Older samples remain compacted at the existing age tiers.
-- Notifications are deduplicated per account and include its note. Logs retain timestamps, levels, anonymous account keys, actions and fixed error categories for fourteen days, excluding credentials and reply text.
-- Existing sanitized diagnostics, write-only clipboard access, constrained external links and signed-update checks remain in place. Update requests contain no account credentials.
+Only successful reads are sampled, when the percentage changes or at least five minutes have passed. The newest 24 hours retain all collected samples. From 1–7 days the app groups samples into 15-minute intervals, from 7–32 days into hours and thereafter into UTC days. It keeps the last observation per interval, both endpoints of each cycle and the time of the first observed zero. History has no age cutoff or cloud sync. Pausing collection keeps existing data. Confirming **Clear history** deletes only the selected account’s history.
 
-Authentication failures retain the last successful snapshot as stale. Accounts distinguishes network errors, Codex-managed refresh, missing refresh tokens and required reimport.
+The exhaustion forecast uses up to six hours of evidence from the current cycle. It needs enough observations to estimate a rate. A predicted exhaustion time is rounded to 15 minutes and stops at reset. The widget summarizes the forecast and Trends shows the details.
 
-## Architecture
+## Quota Auto-Continuation
 
-| Layer | Technology | Responsibility |
-| --- | --- | --- |
-| Desktop UI | React 19 + TypeScript + Material UI + i18next + Recharts 3 + Vite | Compact bilingual card, lazy-loaded Trends page, themes, sidebar Settings, accessibility, drag and resize interactions |
-| Native boundary | Tauri 2 commands, events, and capabilities | Window-scoped IPC, OS notification permission / delivery, write-only clipboard, and exact repository / Issue / Release links |
-| Data and persistence | Rust + Tokio + Reqwest + Serde | Read-only usage by default, opt-in minimal continuation requests, fixed refresh/backoff, request de-duplication, versioned sanitized runtime state, local history, forecasting, settings, autostart, and redacted logs |
+This per-account option is **off by default**. Automatic attempts at the weekly reset and confirmed **Test now** actions send a real `hi` request to Codex Responses (`stream=true`, `store=false`) and may consume quota. Choose automatic model selection, a listed model or an explicit model ID.
 
-The frontend IPC also includes Settings-only `get_quota_auto_continue_status`, `set_quota_auto_continue_enabled`, and `test_quota_auto_continue`, with sanitized updates on `quota-auto-continue-updated`. Ordinary `save_settings` preserves the current continuation flag and cannot bypass the dedicated side-effect command. Dashboard/manual refresh remain main-window only; notification, history, continuation, diagnostics, autostart, and update actions are Settings-window only. Updater URLs/signatures, raw manifests and credentials never cross the Rust boundary; allowlisted full account details are restricted to Settings.
+Keep the app running, the account monitored and the computer awake for automatic attempts. The app schedules around the weekly reset. Retryable failures have slots at +1, +5 and +30 minutes from the reset. On resume only the latest due slot runs. After 30 minutes the cycle is missed. Uncertain delivery stops automatic retries. A confirmed manual test runs once.
 
-## Logs and troubleshooting
+Only a completed response counts as success. The latest automatic and manual results are kept separately with model, status, duration, sanitized errors and up to 8,192 characters of reply text each. Disabling the feature keeps the results. Reply text stays out of logs.
 
-- Settings and independent main/settings-window placement: `%APPDATA%\com.creamtea47.codexusagebar\settings.json` on Windows; `~/Library/Application Support/com.creamtea47.codexusagebar/settings.json` on macOS.
-- Auto-continuation state and latest retained replies: `accounts/<local-account-key>/quota-auto-continue.json`. Disabling the feature does not delete it; re-enabling first validates it against the latest account snapshot. Replies are not copied into logs.
-- Reset-credit notification baseline: `accounts/<local-account-key>/reset-credit-notification.json`. It records the account fingerprint, reset-credit total and latest reported extra-credit balance or availability to detect arrivals across restarts.
-- Local trend samples: `usage-history.json` beside `settings.json`. Samples are not evicted by age, point count, or stream count; each queried series still displays at most 1,000 points. The newest 24 hours keep collected samples, samples from 1–7 days use 15-minute buckets, samples from 7–32 days use hourly buckets, and older history keeps the first and last point per UTC-day bucket while preserving reset boundaries. Schema v1 migrates losslessly to multi-account schema v2 with a one-time pre-rewrite backup. Collection can be paused or the current account cleared in **Trends**, and data is never uploaded; time before the upgrade is reported as partial coverage when no samples exist.
-- Runtime logs: `%LOCALAPPDATA%\com.creamtea47.codexusagebar\logs\codex-usage-bar.log` on Windows; `~/Library/Logs/com.creamtea47.codexusagebar/codex-usage-bar.log` on macOS; retained for 14 days.
-- Logs contain timestamps, levels, task deadlines, attempt numbers, selected model names, operation results, and sanitized result categories. They never contain tokens, account identifiers, Authorization headers, authentication-file contents, raw SSE, response bodies, or model replies.
-- On proxy-restricted networks, native requests follow the Windows/macOS system proxy and `HTTP_PROXY` / `HTTPS_PROXY`; proxy addresses and credentials are never written to logs.
-- If usage cannot be loaded, first confirm that Codex is signed in, then choose top-right **Refresh**. Automatic failures use the visible 1 / 3 / 5 / 10 / 30 minute retry schedule and return to the selected fixed interval after success.
-- Use **Copy sanitized diagnostics** for the whitelist summary. Never submit `auth.json`, a Token, unreviewed logs, credentials, or private account details to an Issue, screenshot, or comment.
-- Autostart from the legacy Win32 app is neither migrated nor removed. Disable its old `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` entry after confirming the new app works, otherwise two widgets may start together.
+## Updates and troubleshooting
 
-## Development
+**About & updates** checks shortly after startup and every six hours by default. Turn automatic checks off or choose **Check for updates** at any time. The widget’s update icon opens the confirmation dialog. Only **Download and install** starts a download. Signature failure blocks installation. Windows closes the app when installation starts. macOS restarts it after replacement.
 
-[Architecture and module map](architecture.md) · [IPC compatibility baseline](ipc.md)
+If usage fails, check the account status and try **Refresh**. Native requests follow system proxy settings and `HTTP_PROXY` / `HTTPS_PROXY`. On macOS, network or proxy changes trigger fresh reads. For support, use **Copy sanitized diagnostics**, review the summary and choose what to share. **Report an issue** opens GitHub without attaching diagnostics.
 
-Development requires Node.js 22.13+ or 24+, pnpm 10, and stable Rust. Windows additionally needs the MSVC toolchain and WebView2 Runtime; macOS needs Xcode Command Line Tools. A global Tauri CLI is not required.
+| Local data | Windows | macOS |
+|---|---|---|
+| Configuration | `%APPDATA%\com.creamtea47.codexusagebar` | `~/Library/Application Support/com.creamtea47.codexusagebar` |
+| Runtime log | `%LOCALAPPDATA%\com.creamtea47.codexusagebar\logs\codex-usage-bar.log` | `~/Library/Logs/com.creamtea47.codexusagebar/codex-usage-bar.log` |
 
-The main card relies on a genuinely transparent native window for its CSS-rounded corners. On macOS, Tauri requires `app.macOSPrivateApi: true` to make the WKWebView background transparent; without it, an opaque white rectangle shows through at all four corners. This private API is not compatible with Mac App Store distribution, but it is compatible with the project's current GitHub Release DMGs.
+- `settings.json` stores preferences and window geometry. `accounts/accounts.json` stores the registry. Each `accounts/<local-account-key>/` holds sensitive `auth.json` credentials, `quota-auto-continue.json` results and `reset-credit-notification.json` credit baselines and expiry alert records.
+- `usage-history.json` stores pseudonymous account partitions. The first schema v1 migration makes `usage-history.v1.backup.json`. Failed file replacement preserves the original. Unknown schemas and unreadable files block writes. A corrupt file must be moved to `usage-history.corrupt-<random>.json` before rebuilding.
+- Rust handles credentials and upstream responses. Only Settings receives full account details and paths. Logs are retained for 14 days. Keep credentials, account details and unreviewed logs out of issues, screenshots and commits.
 
-In-app updates on macOS are allowed only when the executable is running from a standard `.app/Contents/MacOS` bundle. The raw `tauri dev` binary rejects installation before downloading so the updater cannot mistake `target/debug` for the App directory; use a local DMG to test the complete install flow.
+## Develop and test
 
-On Windows, validate notification app name and icon only from an installed NSIS package. The development executable's notification identity is not considered a release test result.
+Use Node.js 22.13+ or 24+, pnpm 10 and stable Rust. Install MSVC and WebView2 on Windows or Xcode Command Line Tools on macOS. Run these commands from the repository root.
 
-```powershell
+```sh
 pnpm install --frozen-lockfile
 pnpm lint
 pnpm test
+pnpm build
+cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 pnpm tauri dev
 ```
 
-Build the native package for the current platform with:
+`pnpm dev` serves just the frontend at `localhost:1420`. Use the native app for IPC. For an unsigned local installer, run the command for your platform.
 
-The repository automatically merges `tauri.windows.conf.json` or `tauri.macos.conf.json` to select the native installer for the current platform. Ordinary local builds do not have the release key, so use the following CI-equivalent commands to disable release signing and updater artifacts:
-
-```powershell
-# Windows: ordinary local bundle (no release key required)
-pnpm tauri build --bundles nsis --no-sign --config src-tauri/tauri.unsigned.conf.json
-
-# macOS: ordinary local bundle (no release key required)
-pnpm tauri build --bundles dmg --no-sign --config src-tauri/tauri.unsigned.conf.json
+```sh
+# Windows
+pnpm exec tauri build --bundles nsis --no-sign --ci --config src-tauri/tauri.unsigned.conf.json
+# macOS
+pnpm exec tauri build --bundles dmg --no-sign --ci --config src-tauri/tauri.unsigned.conf.json
 ```
 
-Output is written below `src-tauri\target\release\bundle\nsis\` or `src-tauri/target/release/bundle/dmg/`.
+Look under `src-tauri/target/release/bundle/nsis/` or `dmg/`. Check the Windows notification name and icon from an installed NSIS build. macOS uses `app.macOSPrivateApi` for transparent corners and distributes unnotarized DMGs via GitHub. Test updates from an installed `.app`. The development binary rejects installation before download.
 
-## CI and releases
+## Publish a stable release
 
-Pushes to `main` / `master` and pull requests run frontend lint/tests, Rust tests, and unsigned native bundles on Windows x64, Windows ARM64, Intel Mac, and Apple silicon Mac runners. A `v*` tag reads `TAURI_SIGNING_PRIVATE_KEY` only in tag-build steps from GitHub Actions Secrets, generates Tauri signatures for the four in-app updater payloads, creates a draft Release, and only then publishes the complete update set. macOS DMGs remain manual-install artifacts and are not Apple-notarized:
+1. Align `package.json`, `src-tauri/Cargo.toml`, the app entry in `src-tauri/Cargo.lock` and `src-tauri/tauri.conf.json`. Add bilingual notes in [`docs/releases/v0.10.0.md`](releases/v0.10.0.md). Review the [screenshots](screenshots.md) using synthetic accounts and run the checks above.
+2. Merge into `master` and run `git push origin master`. Wait for [build-and-release](../.github/workflows/build.yml) to pass on that exact commit. Branch CI validates and builds unsigned installers for Windows x64 and ARM64, Intel Mac and Apple silicon.
+3. Tag only the validated commit. For v0.10.0, with `master` still at that commit, run `git tag -a v0.10.0 master -m "CodexUsageBar v0.10.0"` then `git push origin v0.10.0`. Stable releases use `vX.Y.Z`. Signing steps use the GitHub Actions secret `TAURI_SIGNING_PRIVATE_KEY` and, for an encrypted key, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+4. Follow the tag workflow. It checks the 14 nonempty build assets, generates `latest.json` and verifies four updater signatures against the embedded public key. It creates or resumes a draft and publishes only after all **15 assets** match. It refuses to overwrite a published release.
+5. Check the public release with `gh release view v0.10.0 --json isDraft,isPrerelease,assets,url`. Verify the [stable manifest](https://github.com/creamtea47/codex-usage-bar/releases/latest/download/latest.json) has the released version and all four platform entries. Use a new patch version for fixes after publication.
 
-The current signing key has no password. If a future encrypted key is used, configure `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` in GitHub Actions as well. Stable updater releases must use `vX.Y.Z` tags so prereleases cannot enter the stable update channel.
-
-- `CodexUsageBar-x64-setup.exe`
-- `CodexUsageBar-arm64-setup.exe`
-- `CodexUsageBar-macos-x64.dmg`
-- `CodexUsageBar-macos-arm64.dmg`
-- `.sig` files for both Windows installers
-- macOS `.app.tar.gz` updater payloads and their `.sig` files
-- `latest.json`, the public manifest containing signatures for all four platform update payloads
-
-Example maintainer release:
-
-```powershell
-git tag -a v0.8.1 -m "v0.8.1 Plus quota and lightweight mode"
-git push origin master
-git push origin v0.8.1
-```
-
-## Intentionally excluded
-
-There are no unconfirmed silent downloads or updates, taskbar-docked mode, general legacy-layout migration, cloud history sync, custom continuation prompts, or OS-level forced wake. Automatic window sizing follows the compact layout; manual sizes remain user-controlled.
+| Assets for x64 and arm64 | Count |
+|---|---:|
+| `CodexUsageBar-{x64,arm64}-setup.exe` plus each `.sha256` and `.sig` | 6 |
+| `CodexUsageBar-macos-{x64,arm64}.dmg` plus each `.sha256` | 4 |
+| `CodexUsageBar-macos-{x64,arm64}.app.tar.gz` plus each `.sig` | 4 |
+| `latest.json` linking the two EXEs and two app archives | 1 |
