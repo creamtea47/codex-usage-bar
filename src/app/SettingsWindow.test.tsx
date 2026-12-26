@@ -700,6 +700,7 @@ describe('SettingsWindow', { timeout: 30_000 }, () => {
     await screen.findByRole('heading', { name: '显示' });
     fireEvent.click(screen.getByRole('button', { name: '趋势' }));
     await screen.findByRole('heading', { name: '用量趋势' });
+    fireEvent.click(screen.getByRole('button', { name: '本地历史' }));
     const collectionSwitch = screen.getByRole('switch', { name: '本地历史采集' });
 
     fireEvent.click(collectionSwitch);
@@ -738,6 +739,7 @@ describe('SettingsWindow', { timeout: 30_000 }, () => {
     fireEvent.click(screen.getByRole('button', { name: '趋势' }));
     await screen.findByRole('heading', { name: '用量趋势' });
     const boundary = screen.getByTestId('trends-error-boundary');
+    fireEvent.click(screen.getByRole('button', { name: '本地历史' }));
     const collectionSwitch = screen.getByRole('switch', { name: '本地历史采集' });
     expect(boundary.getAttribute('data-revision')).toBe('0');
 
@@ -787,6 +789,7 @@ describe('SettingsWindow', { timeout: 30_000 }, () => {
     fireEvent.click(screen.getByRole('button', { name: '趋势' }));
     await screen.findByRole('heading', { name: '用量趋势' });
     const boundary = screen.getByTestId('trends-error-boundary');
+    fireEvent.click(screen.getByRole('button', { name: '本地历史' }));
     const collectionSwitch = screen.getByRole('switch', { name: '本地历史采集' });
 
     fireEvent.click(collectionSwitch);
@@ -828,6 +831,7 @@ describe('SettingsWindow', { timeout: 30_000 }, () => {
     fireEvent.click(screen.getByRole('button', { name: '趋势' }));
     await screen.findByRole('heading', { name: '用量趋势' });
     const boundary = screen.getByTestId('trends-error-boundary');
+    fireEvent.click(screen.getByRole('button', { name: '本地历史' }));
     const collectionSwitch = screen.getByRole('switch', { name: '本地历史采集' });
 
     fireEvent.click(collectionSwitch);
@@ -867,6 +871,7 @@ describe('SettingsWindow', { timeout: 30_000 }, () => {
     fireEvent.click(screen.getByRole('button', { name: '趋势' }));
     await screen.findByRole('heading', { name: '用量趋势' });
     const boundary = screen.getByTestId('trends-error-boundary');
+    fireEvent.click(screen.getByRole('button', { name: '本地历史' }));
     const collectionSwitch = screen.getByRole('switch', { name: '本地历史采集' });
 
     fireEvent.click(collectionSwitch);
@@ -889,6 +894,7 @@ describe('SettingsWindow', { timeout: 30_000 }, () => {
     await screen.findByRole('heading', { name: '显示' });
     fireEvent.click(screen.getByRole('button', { name: '趋势' }));
     await screen.findByRole('heading', { name: '用量趋势' });
+    fireEvent.click(screen.getByRole('button', { name: '本地历史' }));
     const collectionSwitch = screen.getByRole('switch', { name: '本地历史采集' });
 
     fireEvent.click(collectionSwitch);

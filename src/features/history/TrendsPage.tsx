@@ -1,23 +1,16 @@
-import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
-import StorageRoundedIcon from '@mui/icons-material/StorageRounded';
+import CalendarTodayRoundedIcon from '@mui/icons-material/CalendarTodayRounded';
 import {
   Alert,
   Box,
   Button,
-  Card,
-  CardContent,
   CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
-  FormControlLabel,
   LinearProgress,
   Snackbar,
   Stack,
-  Switch,
-  ToggleButton,
-  ToggleButtonGroup,
   Typography,
   useTheme,
   type AlertColor,
@@ -32,6 +25,7 @@ import type { UsageHistoryPreset, UsageHistoryRequest } from '@/contracts/histor
 
 import { languageForFormatting, fallbackWindowLabel, type TrendsTranslationKey } from './chartData';
 import { useHistoryQuery, type HistoryQuerySource } from './useHistoryQuery';
+import { LocalHistoryMenu } from './LocalHistoryMenu';
 import { SeriesCard } from './SeriesCard';
 
 // The dialog mounts its content only when opened. Preset ranges need no date picker or adapter.
@@ -51,7 +45,12 @@ interface Feedback {
   severity: AlertColor;
 }
 
-type RangeChoice = UsageHistoryPreset | 'custom';
+const presets = [
+  ['24h', 'trends.range.hours24'],
+  ['7d', 'trends.range.days7'],
+  ['30d', 'trends.range.days30'],
+  ['all', 'trends.range.all'],
+] as const;
 
 /** Lazy-load this default export from SettingsWindow so Recharts stays out of the main-card chunk. */
 export default function TrendsPage({
@@ -66,16 +65,6 @@ export default function TrendsPage({
   const { t, i18n } = useTranslation();
   const theme = useTheme();
   const language = languageForFormatting(i18n.resolvedLanguage ?? i18n.language);
-  const translate = useCallback(
-    (key: TrendsTranslationKey, options?: Record<string, unknown>) =>
-      t(key as never, options as never) as unknown as string,
-    [t],
-  );
-  const translateAny = useCallback(
-    (key: string, options?: Record<string, unknown>) =>
-      t(key as never, options as never) as unknown as string,
-    [t],
-  );
   const [request, setRequest] = useState<UsageHistoryRequest>({ kind: 'preset', preset: '24h' });
   const [windowId, setWindowId] = useState<string | null>(null);
   const [isMutating, setIsMutating] = useState(false);
@@ -142,7 +131,7 @@ export default function TrendsPage({
 
   const isEmpty =
     !isLoading && !loadFailed && history?.storageStatus !== 'unavailable' && history?.series.length === 0;
-  const rangeChoice: RangeChoice = request.kind === 'preset' ? request.preset : 'custom';
+  const rangeChoice = request.kind === 'preset' ? request.preset : 'custom';
   const isPartialCoverage = history
     ? hasPartialHistoryCoverage({
         truncatedByRetention: history.truncatedByRetention,
@@ -168,138 +157,150 @@ export default function TrendsPage({
   };
 
   return (
-    <Stack component="section" spacing={2} aria-labelledby="trends-page-title">
-      <Stack
-        direction={{ xs: 'column', md: 'row' }}
-        spacing={1.5}
-        sx={{ justifyContent: 'space-between', alignItems: { xs: 'stretch', md: 'center' } }}
-      >
-        <Box>
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-            <Typography id="trends-page-title" component="h1" variant="h5" sx={{ fontWeight: 800 }}>
-              {translate('trends.title')}
-            </Typography>
-          </Stack>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-            {translate('trends.subtitle')}
+    <Stack
+      component="section"
+      spacing={1.75}
+      aria-labelledby="trends-page-title"
+      sx={{ containerType: 'inline-size', fontVariantNumeric: 'tabular-nums' }}
+    >
+      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+        <Stack direction="row" sx={{ alignItems: 'center', gap: '4px 14px', flexWrap: 'wrap' }}>
+          <Typography id="trends-page-title" component="h1" variant="h5" sx={{ fontWeight: 750 }}>
+            {t('trends.title')}
           </Typography>
-        </Box>
-        <ToggleButtonGroup
-          exclusive
-          size="small"
-          value={rangeChoice}
-          onChange={(_, nextChoice: RangeChoice | null) => {
-            if (!nextChoice) {
-              if (rangeChoice === 'custom') setIsCustomDialogOpen(true);
-              return;
-            }
-            if (nextChoice === 'custom') setIsCustomDialogOpen(true);
-            else selectPreset(nextChoice);
-          }}
-          aria-label={translate('trends.range.aria')}
-          sx={{
-            alignSelf: { xs: 'stretch', md: 'auto' },
-            display: 'grid',
-            gridTemplateColumns: 'repeat(5, minmax(0, auto))',
-            '& .MuiToggleButtonGroup-grouped': {
-              minWidth: 0,
-              py: 0.7,
-              lineHeight: 1.35,
-              m: 0,
-              border: 1,
-              borderColor: 'divider',
-              borderRadius: 0,
-              '&:first-of-type': { borderTopLeftRadius: 7, borderBottomLeftRadius: 7 },
-              '&:last-of-type': { borderBottomRightRadius: 7, borderTopRightRadius: 7 },
-            },
-          }}
-        >
-          <ToggleButton value="24h">{translate('trends.range.hours24')}</ToggleButton>
-          <ToggleButton value="7d">{translate('trends.range.days7')}</ToggleButton>
-          <ToggleButton value="30d">{translate('trends.range.days30')}</ToggleButton>
-          <ToggleButton value="all">{translate('trends.range.all')}</ToggleButton>
-          <ToggleButton value="custom" ref={customTriggerRef}>
-            {rangeChoice === 'custom'
-              ? translate('trends.range.customApplied')
-              : translate('trends.range.custom')}
-          </ToggleButton>
-        </ToggleButtonGroup>
+          {!loadFailed && history?.latestSampleAt && (
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}
+            >
+              <Box
+                component="span"
+                sx={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: '50%',
+                  bgcolor: historyEnabled ? 'primary.main' : 'warning.main',
+                }}
+              />
+              {t('trends.latest', { date: formatDateTime(history.latestSampleAt, language) })}
+            </Typography>
+          )}
+        </Stack>
+        <LocalHistoryMenu
+          enabled={historyEnabled}
+          busy={isMutating}
+          onToggle={setCollectionEnabled}
+          onClear={() => setIsClearDialogOpen(true)}
+        />
       </Stack>
 
-      <Card variant="outlined">
-        <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
+      <Stack
+        direction="row"
+        sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1.25 }}
+      >
+        <Stack
+          role="group"
+          aria-label={t('feature.quotaWindow')}
+          direction="row"
+          sx={{ flexWrap: 'wrap', gap: '4px 20px' }}
+        >
+          {!loadFailed &&
+            history?.series.map((series, index) => {
+              const label = fallbackWindowLabel(series.fallbackLabel, series.windowSeconds, language, t);
+              const active = index === selectedIndex;
+              return history.series.length === 1 ? (
+                <Typography key={series.windowId} variant="subtitle1" color="primary">
+                  {label}
+                </Typography>
+              ) : (
+                <Button
+                  key={series.windowId}
+                  aria-pressed={active}
+                  onClick={() => setWindowId(series.windowId)}
+                  sx={{
+                    minWidth: 0,
+                    p: '5px 1px',
+                    borderRadius: 0,
+                    fontSize: 15,
+                    fontWeight: active ? 700 : 500,
+                    color: active ? 'primary.main' : 'text.secondary',
+                    borderBottom: '2px solid',
+                    borderColor: active ? 'primary.main' : 'transparent',
+                  }}
+                >
+                  {label}
+                </Button>
+              );
+            })}
+        </Stack>
+        <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1, maxWidth: '100%' }}>
           <Stack
-            direction={{ xs: 'column', md: 'row' }}
-            spacing={1.25}
-            sx={{ justifyContent: 'space-between', alignItems: { xs: 'stretch', md: 'center' } }}
+            direction="row"
+            role="group"
+            aria-label={t('trends.range.aria')}
+            sx={{ bgcolor: 'background.default', p: '3px', gap: '2px', borderRadius: 1, flexWrap: 'wrap' }}
           >
-            <Stack direction="row" spacing={1.25} sx={{ alignItems: 'flex-start' }}>
-              <StorageRoundedIcon color="primary" sx={{ mt: 0.2 }} />
-              <Box>
-                <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
-                  {translate('trends.localOnly.title')}
-                </Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-                  {translate('trends.localOnly.description')}
-                </Typography>
-              </Box>
-            </Stack>
-            <Stack
-              direction="row"
-              sx={{
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                justifyContent: 'space-between',
-                gap: 1,
-                flexShrink: 0,
-              }}
-            >
-              <FormControlLabel
-                sx={{ m: 0 }}
-                control={
-                  <Switch
-                    checked={historyEnabled}
-                    disabled={isMutating}
-                    onChange={(event) => void setCollectionEnabled(event.target.checked)}
-                  />
-                }
-                label={translate('trends.collection.label')}
-              />
+            {presets.map(([value, key]) => (
               <Button
-                color="error"
-                variant="outlined"
+                key={value}
                 size="small"
-                startIcon={<DeleteOutlineRoundedIcon />}
-                disabled={isMutating}
-                onClick={() => setIsClearDialogOpen(true)}
+                aria-pressed={rangeChoice === value}
+                onClick={() => selectPreset(value)}
+                sx={{
+                  minWidth: 0,
+                  px: 1.25,
+                  py: 0.5,
+                  fontWeight: 500,
+                  color: 'text.secondary',
+                  '&[aria-pressed="true"]': {
+                    bgcolor: 'background.paper',
+                    color: 'primary.main',
+                    boxShadow: '0 1px 4px rgba(0,0,0,.12)',
+                    fontWeight: 700,
+                  },
+                }}
               >
-                {translate('trends.clear.button')}
+                {t(key)}
               </Button>
-            </Stack>
+            ))}
           </Stack>
-          {!historyEnabled && (
-            <Alert severity="warning" sx={{ mt: 1.5 }}>
-              {translate('trends.collection.disabled')}
-            </Alert>
-          )}
-        </CardContent>
-      </Card>
+          <Button
+            ref={customTriggerRef}
+            aria-pressed={rangeChoice === 'custom'}
+            aria-haspopup="dialog"
+            onClick={() => setIsCustomDialogOpen(true)}
+            size="small"
+            startIcon={<CalendarTodayRoundedIcon />}
+            variant="outlined"
+            sx={{
+              minHeight: 34,
+              ...(rangeChoice === 'custom'
+                ? { bgcolor: 'action.selected', borderColor: 'primary.main' }
+                : { color: 'text.primary', borderColor: 'divider' }),
+            }}
+          >
+            {rangeChoice === 'custom' ? t('trends.range.customApplied') : t('trends.range.custom')}
+          </Button>
+        </Stack>
+      </Stack>
+      {!historyEnabled && <Alert severity="warning">{t('trends.collection.disabled')}</Alert>}
 
-      {isLoading && <LinearProgress aria-label={translate('trends.loading')} />}
+      {isLoading && <LinearProgress aria-label={t('trends.loading')} />}
 
       {history?.storageStatus === 'recovered' && (
-        <Alert severity="warning">{translate('trends.storage.recovered')}</Alert>
+        <Alert severity="warning">{t('trends.storage.recovered')}</Alert>
       )}
       {history?.storageStatus === 'unavailable' && (
-        <Alert severity="error">{translate('trends.storage.unavailable')}</Alert>
+        <Alert severity="error">{t('trends.storage.unavailable')}</Alert>
       )}
       {isPartialCoverage && (
         <Alert severity="info">
           {history?.availableStartAt
-            ? translate('trends.partialCoverageFrom', {
+            ? t('trends.partialCoverageFrom', {
                 date: formatDateTime(history.availableStartAt, language),
               })
-            : translate('trends.partialCoverage')}
+            : t('trends.partialCoverage')}
         </Alert>
       )}
 
@@ -308,11 +309,11 @@ export default function TrendsPage({
           severity="error"
           action={
             <Button color="inherit" size="small" onClick={requestReload}>
-              {translate('trends.retry')}
+              {t('trends.retry')}
             </Button>
           }
         >
-          {translate('trends.loadError')}
+          {t('trends.loadError')}
         </Alert>
       )}
 
@@ -320,7 +321,7 @@ export default function TrendsPage({
         <Stack spacing={1} sx={{ minHeight: 180, alignItems: 'center', justifyContent: 'center' }}>
           <CircularProgress size={28} />
           <Typography variant="body2" color="text.secondary">
-            {translate('trends.loading')}
+            {t('trends.loading')}
           </Typography>
         </Stack>
       )}
@@ -328,58 +329,23 @@ export default function TrendsPage({
       {isEmpty && (
         <Box sx={{ py: 5, textAlign: 'center' }}>
           <Typography variant="h6" sx={{ fontWeight: 800 }}>
-            {translate('trends.empty.title')}
+            {t('trends.empty.title')}
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
-            {translate(
-              historyEnabled ? 'trends.empty.enabledDescription' : 'trends.empty.disabledDescription',
-            )}
+            {t(historyEnabled ? 'trends.empty.enabledDescription' : 'trends.empty.disabledDescription')}
           </Typography>
         </Box>
       )}
 
-      {!loadFailed && history && history.series.length > 0 && (
-        <>
-          <Typography variant="caption" color="text.secondary">
-            {translate('trends.summary', {
-              count: history.sampleCount,
-              date: history.latestSampleAt
-                ? formatDateTime(history.latestSampleAt, language)
-                : translateAny('common.unavailable'),
-            })}
-          </Typography>
-          <Stack spacing={2}>
-            {history.series.length > 1 && (
-              <ToggleButtonGroup
-                exclusive
-                size="small"
-                value={selectedIndex}
-                aria-label={translateAny('feature.quotaWindow')}
-                sx={{ flexWrap: 'wrap' }}
-                onChange={(_, index: number | null) => {
-                  if (index !== null) setWindowId(history.series[index].windowId);
-                }}
-              >
-                {history.series.map((series, index) => (
-                  <ToggleButton key={series.windowId} value={index}>
-                    {fallbackWindowLabel(series.fallbackLabel, series.windowSeconds, language, translateAny)}
-                  </ToggleButton>
-                ))}
-              </ToggleButtonGroup>
-            )}
-            {selectedSeries && (
-              <SeriesCard
-                accountId={accountId}
-                key={`${history.accountId}-${selectedSeries.windowId}-${JSON.stringify(history.request)}`}
-                request={history.request}
-                series={selectedSeries}
-                language={language}
-                translate={translate}
-                translateAny={translateAny}
-              />
-            )}
-          </Stack>
-        </>
+      {!loadFailed && history && selectedSeries && (
+        <SeriesCard
+          accountId={accountId}
+          key={`${history.accountId}-${selectedSeries.windowId}-${JSON.stringify(history.request)}`}
+          request={history.request}
+          series={selectedSeries}
+          sampleCount={history.sampleCount}
+          language={language}
+        />
       )}
 
       <Dialog
@@ -395,25 +361,23 @@ export default function TrendsPage({
           },
         }}
       >
-        <DialogTitle id="custom-history-dialog-title">{translate('trends.custom.dialogTitle')}</DialogTitle>
+        <DialogTitle id="custom-history-dialog-title">{t('trends.custom.dialogTitle')}</DialogTitle>
         <Typography
           id="custom-history-dialog-description"
           variant="body2"
           color="text.secondary"
           sx={{ px: 3, mb: 2 }}
         >
-          {translate('trends.custom.dialogDescription')}
+          {t('trends.custom.dialogDescription')}
         </Typography>
         <Suspense
           fallback={
             <>
               <DialogContent>
-                <LinearProgress aria-label={translate('trends.custom.dialogTitle')} />
+                <LinearProgress aria-label={t('trends.custom.dialogTitle')} />
               </DialogContent>
               <DialogActions>
-                <Button onClick={() => setIsCustomDialogOpen(false)}>
-                  {translate('trends.custom.cancel')}
-                </Button>
+                <Button onClick={() => setIsCustomDialogOpen(false)}>{t('trends.custom.cancel')}</Button>
               </DialogActions>
             </>
           }
@@ -436,18 +400,18 @@ export default function TrendsPage({
         maxWidth="xs"
         fullWidth
       >
-        <DialogTitle id="clear-history-dialog-title">{translate('trends.clear.dialogTitle')}</DialogTitle>
+        <DialogTitle id="clear-history-dialog-title">{t('trends.clear.dialogTitle')}</DialogTitle>
         <DialogContent>
           <Typography variant="body2" color="text.secondary">
-            {translate('trends.clear.dialogBody')}
+            {t('trends.clear.dialogBody')}
           </Typography>
         </DialogContent>
         <DialogActions>
           <Button disabled={isMutating} onClick={() => setIsClearDialogOpen(false)}>
-            {translate('trends.clear.cancel')}
+            {t('trends.clear.cancel')}
           </Button>
           <Button color="error" variant="contained" disabled={isMutating} onClick={() => void clearHistory()}>
-            {translate('trends.clear.confirm')}
+            {t('trends.clear.confirm')}
           </Button>
         </DialogActions>
       </Dialog>
@@ -462,7 +426,7 @@ export default function TrendsPage({
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
       >
         <Alert
-          closeText={translateAny('common.close')}
+          closeText={t('common.close')}
           severity={feedback?.severity ?? 'info'}
           variant="filled"
           onClose={() => setIsFeedbackOpen(false)}
@@ -470,7 +434,7 @@ export default function TrendsPage({
             color: theme.palette.getContrastText(theme.palette[feedback?.severity ?? 'info'].main),
           }}
         >
-          {feedback ? translate(feedback.key) : ''}
+          {feedback ? t(feedback.key) : ''}
         </Alert>
       </Snackbar>
     </Stack>

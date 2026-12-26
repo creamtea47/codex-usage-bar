@@ -49,6 +49,7 @@ export function useRangeSelection(series: UsageHistorySeries, accountId: string 
     const closest = points.reduce((best, point) =>
       Math.abs(point.timestamp - timestamp) < Math.abs(best.timestamp - timestamp) ? point : best,
     );
+    setCursor(points.indexOf(closest));
     setRangeSummary(null);
     setRangeError(false);
     setSelection((previous) =>

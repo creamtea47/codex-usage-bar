@@ -50,11 +50,13 @@ The app remembers successful alerts across restarts by account, expiry time and 
 
 ## Inspect Trends
 
+Open **Settings → Trends** to see the current balance, today's consumption and the forecast. The chart shows the last 24 hours by default and keeps your selected range when you switch quota windows. Expand a row in **Usage cycles** below the chart to see the samples for that cycle. **First sample** shows when recording began for that cycle, which can be later than the actual reset.
+
 Collection starts enabled. Each account has its own local history. Choose a quota window and a range of 24 hours, 7 days, 30 days, all history or custom dates. The solid line shows observed balances and the dashed line shows the target. **Today's consumption** always starts at local midnight.
 
 Select two points in either order to measure duration and consumption. Use the arrow keys to move, Enter to select and Escape to clear. Consumption adds the drop within each cycle. A drop from 80% to 20%, then 100% to 70% after a reset, totals 90 percentage points. The chart shows up to 1,000 points per series. Expand a cycle to page through 50 retained samples at a time.
 
-Only successful reads are sampled, when the percentage changes or at least five minutes have passed. The newest 24 hours retain all collected samples. From 1–7 days the app groups samples into 15-minute intervals, from 7–32 days into hours and thereafter into UTC days. It keeps the last observation per interval, both endpoints of each cycle and the time of the first observed zero. History has no age cutoff or cloud sync. Pausing collection keeps existing data. Confirming **Clear history** deletes only the selected account’s history.
+Only successful reads are sampled, when the percentage changes or at least five minutes have passed. The newest 24 hours retain all collected samples. From 1–7 days the app groups samples into 15-minute intervals, from 7–32 days into hours and thereafter into UTC days. It keeps the last observation per interval, both endpoints of each cycle and the time of the first observed zero. History has no age cutoff or cloud sync. Open **Local history** in the upper right to pause collection and keep viewing saved samples. Choosing **Clear history** and confirming deletes only the selected account’s history.
 
 Weekly reset alerts and trend charts use the same usage readings. Monitoring never sends a prompt to a model.
 

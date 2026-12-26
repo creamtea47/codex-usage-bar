@@ -1,71 +1,9 @@
+import type { ParseKeys, TFunction } from 'i18next';
 import { formatDateTime, formatDuration } from '@/shared/format';
 import type { ForecastStatus, QuotaFallbackLabel } from '@/contracts/usage';
-import type { UsageHistoryPoint, UsageHistoryRequest } from '@/contracts/history';
+import type { UsageHistoryPoint } from '@/contracts/history';
 
-export type TrendsTranslationKey =
-  | 'trends.title'
-  | 'trends.subtitle'
-  | 'trends.range.aria'
-  | 'trends.range.hours24'
-  | 'trends.range.days7'
-  | 'trends.range.days30'
-  | 'trends.range.all'
-  | 'trends.range.custom'
-  | 'trends.range.customApplied'
-  | 'trends.custom.dialogTitle'
-  | 'trends.custom.dialogDescription'
-  | 'trends.custom.startLabel'
-  | 'trends.custom.endLabel'
-  | 'trends.custom.cancel'
-  | 'trends.custom.apply'
-  | 'trends.custom.error.required'
-  | 'trends.custom.error.invalid'
-  | 'trends.custom.error.future'
-  | 'trends.custom.error.reversed'
-  | 'trends.custom.error.emptyToday'
-  | 'trends.partialCoverage'
-  | 'trends.partialCoverageFrom'
-  | 'trends.localOnly.title'
-  | 'trends.localOnly.description'
-  | 'trends.collection.label'
-  | 'trends.collection.enabled'
-  | 'trends.collection.disabled'
-  | 'trends.collection.enableSuccess'
-  | 'trends.collection.disableSuccess'
-  | 'trends.collection.error'
-  | 'trends.clear.button'
-  | 'trends.clear.dialogTitle'
-  | 'trends.clear.dialogBody'
-  | 'trends.clear.cancel'
-  | 'trends.clear.confirm'
-  | 'trends.clear.success'
-  | 'trends.clear.error'
-  | 'trends.events.error'
-  | 'trends.loading'
-  | 'trends.loadError'
-  | 'trends.retry'
-  | 'trends.empty.title'
-  | 'trends.empty.enabledDescription'
-  | 'trends.empty.disabledDescription'
-  | 'trends.storage.recovered'
-  | 'trends.storage.unavailable'
-  | 'trends.summary'
-  | 'trends.windowAria'
-  | 'trends.current.label'
-  | 'trends.current.value'
-  | 'trends.consumed.label'
-  | 'trends.consumed.value'
-  | 'trends.chart.aria'
-  | 'trends.chart.remaining'
-  | 'trends.chart.reset'
-  | 'trends.chart.noData'
-  | 'trends.forecast.label'
-  | 'trends.forecast.collecting'
-  | 'trends.forecast.stable'
-  | 'trends.forecast.exhaustsAt'
-  | 'trends.forecast.exhaustsBeforeReset'
-  | 'trends.forecast.lastsUntilReset'
-  | 'trends.forecast.basis';
+export type TrendsTranslationKey = Extract<ParseKeys, `trends.${string}`>;
 
 interface ChartPoint {
   timestamp: number;
@@ -135,24 +73,40 @@ export function prepareChartData(points: UsageHistoryPoint[]): PreparedChartData
   };
 }
 
-export function formatAxisTime(
-  timestamp: number,
-  request: UsageHistoryRequest,
-  language: 'zh-CN' | 'en',
-): string {
-  if (!Number.isFinite(timestamp)) return '';
-  return new Intl.DateTimeFormat(language, {
-    ...(request.kind === 'preset' && request.preset === '24h'
-      ? { hour: '2-digit', minute: '2-digit' }
-      : { month: 'numeric', day: 'numeric' }),
-  }).format(new Date(timestamp));
+/** Base the scale on recorded time, even for a short custom or partially covered range. */
+export function historyTimeAxis([start, end]: [number, number], language: 'zh-CN' | 'en') {
+  const span = end - start;
+  const day = 86_400_000;
+  const showTime = span <= day;
+  const formatter = new Intl.DateTimeFormat(
+    language,
+    showTime
+      ? { hour: '2-digit', minute: '2-digit', hour12: false }
+      : {
+          month: '2-digit',
+          day: '2-digit',
+          ...(new Date(start).getFullYear() !== new Date(end).getFullYear() && { year: '2-digit' }),
+        },
+  );
+  const tickFormatter = (timestamp: number) =>
+    Number.isFinite(timestamp) ? formatter.format(timestamp) : '';
+  if (showTime) return { tickFormatter };
+
+  // Recharts may otherwise place multiple sub-day ticks with exactly the same day label.
+  const intervals = Math.min(7, Math.round(span / day));
+  const ticks = new Map<string, number>();
+  for (let i = 0; i <= intervals; i++) {
+    const timestamp = Math.round(start + (span * i) / intervals);
+    ticks.set(tickFormatter(timestamp), timestamp);
+  }
+  return { ticks: [...ticks.values()], tickFormatter };
 }
 
 export function fallbackWindowLabel(
   fallbackLabel: QuotaFallbackLabel,
   windowSeconds: number,
   language: 'zh-CN' | 'en',
-  translate: (key: string, options?: Record<string, unknown>) => string,
+  translate: TFunction,
 ): string {
   if (fallbackLabel === 'fiveHour') return translate('quota.fallbackLabel.fiveHour');
   if (fallbackLabel === 'weekly') return translate('quota.fallbackLabel.weekly');
@@ -165,7 +119,7 @@ export function forecastMessage(
   status: ForecastStatus,
   exhaustsAt: string | null,
   language: 'zh-CN' | 'en',
-  translate: (key: TrendsTranslationKey, options?: Record<string, unknown>) => string,
+  translate: TFunction,
 ): string {
   if (status === 'collecting') return translate('trends.forecast.collecting');
   if (status === 'stable') return translate('trends.forecast.stable');

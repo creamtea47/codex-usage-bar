@@ -7,6 +7,7 @@ import {
   Box,
   Button,
   Chip,
+  LinearProgress,
   CircularProgress,
   Stack,
   Table,
@@ -20,8 +21,7 @@ import {
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { CycleSamples, CycleSummary, RangeSummary } from '@/contracts/history';
-import type { UsageHistoryRequest } from '@/contracts/history';
+import type { CycleSamples, CycleSummary, RangeSummary, UsageHistoryRequest } from '@/contracts/history';
 import { formatDateTime } from '@/shared/format';
 import { forecastText, minuteDuration } from '@/features/usage/forecastPresentation';
 
@@ -29,17 +29,21 @@ export function RangeSummaryView({ summary }: { summary: RangeSummary | null }) 
   const { t, i18n } = useTranslation();
   if (!summary) return <CircularProgress size={16} aria-label={t('trends.loading')} />;
   return (
-    <Stack spacing={0.5} aria-live="polite">
-      <Typography sx={{ fontWeight: 700 }} variant="body2">
-        {t('feature.range')}: {formatDateTime(summary.startAt, i18n.language)} →{' '}
-        {formatDateTime(summary.endAt, i18n.language)}
-      </Typography>
-      <Typography variant="body2">
-        {t('feature.duration')}: {minuteDuration(summary.durationSeconds, i18n.language)} ·{' '}
-        {t('feature.consumed')}: {t('feature.pp', { percent: summary.consumedPercent })}
-      </Typography>
-      <Typography variant="caption">
-        {t('feature.firstLast')}: {summary.firstRemainingPercent ?? '—'}% →{' '}
+    <Stack spacing={0.35} aria-live="polite">
+      <Stack
+        direction="row"
+        sx={{ alignItems: 'center', flexWrap: 'wrap', gap: '2px 14px', typography: 'body2' }}
+      >
+        <Box component="span" sx={{ fontWeight: 600 }}>
+          {formatDateTime(summary.startAt, i18n.language)} → {formatDateTime(summary.endAt, i18n.language)}
+        </Box>
+        <span>{minuteDuration(summary.durationSeconds, i18n.language)}</span>
+        <span>
+          {t('feature.consumed')} <strong>{t('feature.pp', { percent: summary.consumedPercent })}</strong>
+        </span>
+      </Stack>
+      <Typography variant="caption" color="text.secondary">
+        {t('feature.firstLast')} {summary.firstRemainingPercent ?? '—'}% →{' '}
         {summary.lastRemainingPercent ?? '—'}% · {t('feature.cycles', { count: summary.cycleCount })} ·{' '}
         {t('feature.samples', { count: summary.sampleCount })}
       </Typography>
@@ -126,11 +130,143 @@ function Samples({
   );
 }
 
+const cycleGrid = {
+  display: 'grid',
+  alignItems: 'center',
+  width: '100%',
+  minWidth: 0,
+  gridTemplateColumns: '1.2fr 1.05fr 1fr 1.1fr',
+  gap: '6px 12px',
+  '@container (max-width: 580px)': {
+    gridTemplateColumns: '1.2fr 0.8fr 1fr',
+    '& > .cycle-reset': { display: 'none' },
+  },
+};
+
+function CycleRow({
+  cycle,
+  accountId,
+  windowId,
+  now,
+  expanded,
+  onExpand,
+}: {
+  cycle: CycleSummary;
+  accountId: string | null;
+  windowId: string;
+  now: number;
+  expanded: boolean;
+  onExpand: (expanded: boolean) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const empty = cycle.firstExhaustedAt;
+  const early =
+    empty && cycle.resetAt ? Math.max(0, (Date.parse(cycle.resetAt) - Date.parse(empty)) / 1000) : 0;
+  const description = empty
+    ? t('feature.exhausted', { date: formatDateTime(empty, i18n.language) })
+    : cycle.current
+      ? forecastText(cycle.forecast, cycle.resetAt, now, i18n.language)
+      : t('feature.notExhausted');
+  const used = 100 - cycle.lastRemainingPercent;
+  const start = formatDateTime(cycle.startAt, i18n.language);
+  const reset = formatDateTime(cycle.resetAt, i18n.language);
+  const warning = !!empty || cycle.forecast?.status === 'exhaustsBeforeReset';
+  return (
+    <Accordion
+      expanded={expanded}
+      onChange={(_, value) => onExpand(value)}
+      disableGutters
+      square
+      elevation={0}
+      sx={{ borderTop: 1, borderColor: 'divider', '&::before': { display: 'none' } }}
+    >
+      <AccordionSummary
+        expandIcon={<ExpandMoreIcon color="action" />}
+        sx={{
+          '&:hover': { bgcolor: 'action.hover' },
+          '& .MuiAccordionSummary-content': { minWidth: 0, my: 1.25 },
+        }}
+      >
+        <Box component="span" sx={{ ...cycleGrid, typography: 'body2' }}>
+          <Box component="span" sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.75 }}>
+            {start}
+            {cycle.current && (
+              <Box
+                component="span"
+                sx={{
+                  bgcolor: 'action.selected',
+                  color: 'primary.main',
+                  borderRadius: '5px',
+                  px: 0.75,
+                  fontSize: 11,
+                  fontWeight: 600,
+                }}
+              >
+                {t('feature.current')}
+              </Box>
+            )}
+          </Box>
+          <span className="cycle-reset">{reset}</span>
+          <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <LinearProgress
+              aria-label={t('feature.used')}
+              variant="determinate"
+              value={used}
+              color={warning ? 'warning' : 'primary'}
+              sx={{
+                width: '52%',
+                maxWidth: 84,
+                height: 6,
+                bgcolor: 'action.hover',
+                borderRadius: 1,
+                '& .MuiLinearProgress-bar': {
+                  borderRadius: 1,
+                  ...(!warning && !cycle.current && { bgcolor: 'text.secondary', opacity: 0.6 }),
+                },
+              }}
+            />
+            {used}%
+          </Box>
+          <Typography
+            variant="caption"
+            color={warning ? 'warning.main' : cycle.current ? 'primary.main' : 'text.secondary'}
+          >
+            {description}
+            {early > 0 && ` (${t('feature.early', { duration: minuteDuration(early, i18n.language) })})`}
+          </Typography>
+        </Box>
+      </AccordionSummary>
+      <AccordionDetails>
+        {expanded && (
+          <Stack spacing={1}>
+            {(cycle.partial || cycle.outsideChartRange) && (
+              <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.5 }}>
+                {cycle.partial && <Chip size="small" label={t('feature.partial')} />}
+                {cycle.outsideChartRange && <Chip size="small" label={t('feature.outside')} />}
+              </Stack>
+            )}
+            <Typography variant="body2">
+              {start} → {formatDateTime(cycle.endAt, i18n.language)} · {t('feature.reset')} {reset} ·{' '}
+              {t('feature.duration')} {minuteDuration(cycle.durationSeconds, i18n.language)}
+            </Typography>
+            <Typography variant="body2">
+              {t('feature.firstLast')} {cycle.firstRemainingPercent}% → {cycle.lastRemainingPercent}% ·{' '}
+              {t('feature.consumed')} {t('feature.pp', { percent: cycle.consumedPercent })}
+            </Typography>
+            <Samples accountId={accountId} windowId={windowId} cycle={cycle} />
+          </Stack>
+        )}
+      </AccordionDetails>
+    </Accordion>
+  );
+}
+
 export function CycleList({
   accountId,
   windowId,
   request,
   lastSampleAt,
+  sampleCount,
   onCurrentCycle,
   now,
 }: {
@@ -138,10 +274,11 @@ export function CycleList({
   windowId: string;
   request: UsageHistoryRequest;
   lastSampleAt?: string;
+  sampleCount: number;
   onCurrentCycle?: (cycle: CycleSummary | undefined) => void;
   now: number;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [cycles, setCycles] = useState<CycleSummary[]>([]);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [visible, setVisible] = useState(20);
@@ -170,61 +307,50 @@ export function CycleList({
     };
   }, [windowId, requestKey, lastSampleAt, accountId, onCurrentCycle]);
   return (
-    <Box sx={{ mt: 2 }}>
-      <Typography variant="subtitle1" sx={{ mb: 1, fontWeight: 800 }}>
-        {t('feature.cycleList')}
-      </Typography>
+    <Box sx={{ mt: 2.5 }}>
+      <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1, mb: 1.25 }}>
+        <Typography component="h2" sx={{ fontSize: 17, fontWeight: 700 }}>
+          {t('feature.cycleList')}
+        </Typography>
+        <Box sx={{ bgcolor: 'background.default', px: 0.9, borderRadius: '5px', typography: 'caption' }}>
+          {cycles.length}
+        </Box>
+        <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto' }}>
+          {t('trends.summary', { count: sampleCount })}
+        </Typography>
+      </Stack>
       {error && <Alert severity="error">{t('trends.loadError')}</Alert>}
-      {cycles.slice(0, visible).map((cycle) => {
-        const empty = cycle.firstExhaustedAt;
-        const early =
-          empty && cycle.resetAt ? Math.max(0, (Date.parse(cycle.resetAt) - Date.parse(empty)) / 1000) : 0;
-        const description = empty
-          ? `${t('feature.exhausted', { date: formatDateTime(empty, i18n.language) })}${early > 0 ? ` (${t('feature.early', { duration: minuteDuration(early, i18n.language) })})` : ''}`
-          : cycle.current
-            ? forecastText(cycle.forecast, cycle.resetAt, now, i18n.language)
-            : t('feature.notExhausted');
-        return (
-          <Accordion
-            key={cycle.cycleId}
-            expanded={expanded === cycle.cycleId}
-            onChange={(_, value) => setExpanded(value ? cycle.cycleId : null)}
-            disableGutters
-            variant="outlined"
+      {cycles.length > 0 && (
+        <Box sx={{ border: 1, borderColor: 'divider', borderRadius: '12px', overflow: 'hidden' }}>
+          <Box
+            sx={{
+              ...cycleGrid,
+              typography: 'caption',
+              bgcolor: 'background.default',
+              color: 'text.secondary',
+              pl: 2,
+              pr: 5,
+              py: 1,
+            }}
           >
-            <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-              <Stack spacing={0.7} sx={{ minWidth: 0, width: '100%' }}>
-                <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                  {formatDateTime(cycle.startAt, i18n.language)} →{' '}
-                  {formatDateTime(cycle.endAt, i18n.language)}
-                </Typography>
-                <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.5 }}>
-                  {cycle.current && <Chip size="small" color="primary" label={t('feature.current')} />}
-                  {cycle.partial && <Chip size="small" label={t('feature.partial')} />}
-                  {cycle.outsideChartRange && <Chip size="small" label={t('feature.outside')} />}
-                </Stack>
-                <Typography variant="body2">
-                  {t('feature.consumed')}: {t('feature.pp', { percent: cycle.consumedPercent })} ·{' '}
-                  {t('feature.used')}: {100 - cycle.lastRemainingPercent}% · {t('feature.duration')}:{' '}
-                  {minuteDuration(cycle.durationSeconds, i18n.language)}
-                </Typography>
-                <Typography variant="caption">
-                  {t('feature.firstLast')}: {cycle.firstRemainingPercent}% → {cycle.lastRemainingPercent}% ·{' '}
-                  {t('feature.reset')}: {formatDateTime(cycle.resetAt, i18n.language)}
-                </Typography>
-                <Typography variant="body2" color={early > 0 ? 'warning.main' : 'text.secondary'}>
-                  {description}
-                </Typography>
-              </Stack>
-            </AccordionSummary>
-            <AccordionDetails>
-              {expanded === cycle.cycleId && (
-                <Samples accountId={accountId} windowId={windowId} cycle={cycle} />
-              )}
-            </AccordionDetails>
-          </Accordion>
-        );
-      })}
+            <span>{t('trends.cycleStart')}</span>
+            <span className="cycle-reset">{t('feature.reset')}</span>
+            <span>{t('feature.used')}</span>
+            <span>{t('trends.exhaustion')}</span>
+          </Box>
+          {cycles.slice(0, visible).map((cycle) => (
+            <CycleRow
+              key={cycle.cycleId}
+              cycle={cycle}
+              accountId={accountId}
+              windowId={windowId}
+              now={now}
+              expanded={expanded === cycle.cycleId}
+              onExpand={(value) => setExpanded(value ? cycle.cycleId : null)}
+            />
+          ))}
+        </Box>
+      )}
       {visible < cycles.length && (
         <Button onClick={() => setVisible(visible + 20)}>{t('feature.next')}</Button>
       )}

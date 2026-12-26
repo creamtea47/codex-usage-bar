@@ -18,12 +18,19 @@ vi.mock('react-i18next', async (importOriginal) => {
     'quota.fallbackLabel.weekly': 'Weekly limit',
     'quota.fallbackLabel.window': '{{duration}} limit',
     'trends.title': 'Usage trends',
-    'trends.subtitle': 'See locally stored usage history.',
+    'trends.localOnly.button': 'Local history',
+    'trends.latest': 'Latest sample {{date}}',
+    'trends.sinceMidnight': 'Since local midnight',
+    'trends.selectEnd': 'Select another point to inspect this range',
+    'feature.suggestedRemaining': 'Suggested remaining',
+    'feature.clear': 'Clear selection',
+    'feature.pp': '{{percent}} percentage points',
+    'quota.resetAt': 'Resets {{date}}',
     'trends.range.aria': 'History range',
     'trends.range.hours24': '24 hours',
     'trends.range.days7': '7 days',
     'trends.range.days30': '30 days',
-    'trends.range.all': 'All history',
+    'trends.range.all': 'All',
     'trends.range.custom': 'Custom',
     'trends.range.customApplied': 'Custom range',
     'trends.custom.dialogTitle': 'Custom date range',
@@ -63,7 +70,7 @@ vi.mock('react-i18next', async (importOriginal) => {
     'trends.empty.disabledDescription': 'Enable collection to gather new samples.',
     'trends.storage.recovered': 'Damaged history was reset safely.',
     'trends.storage.unavailable': 'Local history storage is unavailable.',
-    'trends.summary': '{{count}} samples · latest {{date}}',
+    'trends.summary': '{{count}} samples in this range',
     'trends.windowAria': '{{label}} trend',
     'trends.current.label': 'Current remaining',
     'trends.current.value': '{{percent}}% remaining',
@@ -112,6 +119,7 @@ vi.mock('recharts', () => ({
     <path data-testid="trend-area" data-connect-nulls={String(connectNulls)} />
   ),
   CartesianGrid: () => <g />,
+  ReferenceDot: ({ label }: { label?: { value: string } }) => <text>{label?.value}</text>,
   ReferenceArea: () => <rect data-testid="selection-area" />,
   ReferenceLine: ({ label }: { label?: { value?: ReactNode } }) => (
     <text data-testid="reset-marker">{label?.value}</text>
@@ -216,6 +224,11 @@ function findApplyButton() {
   return screen.findByRole('button', { name: 'Apply' }, { timeout: 10_000 });
 }
 
+function openLocalHistory() {
+  fireEvent.click(screen.getByRole('button', { name: 'Local history' }));
+  return screen.getByRole('switch', { name: 'Local history collection' });
+}
+
 describe('TrendsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -265,6 +278,9 @@ describe('TrendsPage', () => {
       ),
     );
     expect(screen.getByTestId('selection-area')).toBeTruthy();
+    expect(screen.getByText('80%')).toBeTruthy();
+    expect(screen.getByText('70%')).toBeTruthy();
+    expect(await screen.findByText(/90 percentage points/)).toBeTruthy();
     fireEvent.keyDown(chart, { key: 'Escape' });
     expect(screen.queryByTestId('selection-area')).toBeNull();
   });
@@ -274,9 +290,11 @@ describe('TrendsPage', () => {
 
     expect(await screen.findByText('Weekly limit')).toBeTruthy();
     expect(getUsageHistory).toHaveBeenCalledWith({ kind: 'preset', preset: '24h' });
-    expect(screen.getByText('72% remaining')).toBeTruthy();
+    expect(screen.getByText('Current remaining').parentElement?.textContent).toContain('72%');
+    expect(screen.getByText(/Latest sample/)).toBeTruthy();
     expect(screen.getByText("Today's consumption")).toBeTruthy();
-    expect(screen.getByText('28% consumed')).toBeTruthy();
+    expect(screen.getByText("Today's consumption").parentElement?.textContent).toContain('28%');
+    expect(screen.getByText('Since local midnight')).toBeTruthy();
     expect(screen.getByText((content) => content.endsWith('· 8% consumed'))).toBeTruthy();
     expect(screen.getByText('Expected to last until reset')).toBeTruthy();
     expect(screen.queryByText('private-account@example.com')).toBeNull();
@@ -289,6 +307,35 @@ describe('TrendsPage', () => {
         .every((line) => line.getAttribute('data-connect-nulls') === 'false'),
     ).toBe(true);
     expect(screen.getByTestId('reset-marker').textContent).toBe('Reset');
+  });
+
+  it('keeps local controls accessible without obscuring history and restores focus on Escape', async () => {
+    const { onClearUsageHistory } = renderPage();
+    await screen.findByText('Weekly limit');
+    expect(screen.queryByRole('switch')).toBeNull();
+    const toggle = openLocalHistory();
+    expect(screen.getByText('History is never uploaded.')).toBeTruthy();
+    fireEvent.keyDown(toggle, { key: 'Escape' });
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Local history' }));
+    openLocalHistory();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear history' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(onClearUsageHistory).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('article', { name: 'Weekly limit trend' })).toBeTruthy();
+  });
+
+  it('shows the current reset and guide line and allows daily consumption over 100%', async () => {
+    const response = structuredClone(populatedHistory);
+    const window = response.series[0];
+    window.todayConsumedPercent = 137;
+    window.currentResetAt = new Date(2030, 0, 4, 14, 15).toISOString();
+    window.points[0].suggestedRemainingPercent = 75;
+    renderPage({ getUsageHistory: async () => response });
+    expect(await screen.findByText(/Resets 01\/04.*14:15/)).toBeTruthy();
+    expect(screen.getByText("Today's consumption").parentElement?.textContent).toContain('137%');
+    expect(screen.getByText('Suggested remaining')).toBeTruthy();
   });
 
   it('switches quota windows within the same history range', async () => {
@@ -334,9 +381,9 @@ describe('TrendsPage', () => {
     await waitFor(() => expect(getUsageHistory).toHaveBeenLastCalledWith({ kind: 'preset', preset: '30d' }));
     expect(screen.getByRole('button', { name: '30 days' }).getAttribute('aria-pressed')).toBe('true');
 
-    fireEvent.click(screen.getByRole('button', { name: 'All history' }));
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
     await waitFor(() => expect(getUsageHistory).toHaveBeenLastCalledWith({ kind: 'preset', preset: 'all' }));
-    expect(screen.getByRole('button', { name: 'All history' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'All' }).getAttribute('aria-pressed')).toBe('true');
 
     firstView.unmount();
     renderPage({ getUsageHistory });
@@ -488,7 +535,7 @@ describe('TrendsPage', () => {
     const { getUsageHistory, onSetHistoryEnabled, onClearUsageHistory } = renderPage();
     await screen.findByText('Weekly limit');
 
-    const collectionSwitch = screen.getByRole('switch', { name: 'Local history collection' });
+    const collectionSwitch = openLocalHistory();
     fireEvent.click(collectionSwitch);
     await waitFor(() => expect(onSetHistoryEnabled).toHaveBeenCalledWith(false));
     await waitFor(() => expect((collectionSwitch as HTMLInputElement).checked).toBe(false));
@@ -512,7 +559,7 @@ describe('TrendsPage', () => {
   it('re-enables while the previous success message is visible without hiding stored history', async () => {
     const { getUsageHistory, onSetHistoryEnabled } = renderPage();
     await screen.findByText('Weekly limit');
-    const collectionSwitch = screen.getByRole('switch', { name: 'Local history collection' });
+    const collectionSwitch = openLocalHistory();
 
     fireEvent.click(collectionSwitch);
     await waitFor(() => expect((collectionSwitch as HTMLInputElement).checked).toBe(false));
@@ -543,7 +590,7 @@ describe('TrendsPage', () => {
       );
     const { getUsageHistory } = renderPage({ onSetHistoryEnabled });
     await screen.findByText('Weekly limit');
-    const collectionSwitch = screen.getByRole('switch', { name: 'Local history collection' });
+    const collectionSwitch = openLocalHistory();
 
     fireEvent.click(collectionSwitch);
     expect(await screen.findByText('Collection paused.')).toBeTruthy();
@@ -554,9 +601,10 @@ describe('TrendsPage', () => {
     fireEvent.click(document.body);
 
     expect(screen.getByText('Collection paused.')).toBeTruthy();
+    expect(screen.queryByRole('switch')).toBeNull();
     await act(async () => finishEnable?.());
     expect(await screen.findByText('Collection enabled.')).toBeTruthy();
-    expect((collectionSwitch as HTMLInputElement).checked).toBe(true);
+    expect((openLocalHistory() as HTMLInputElement).checked).toBe(true);
     expect(screen.getByText('Weekly limit')).toBeTruthy();
     expect(getUsageHistory).toHaveBeenCalledTimes(1);
   });
@@ -580,7 +628,7 @@ describe('TrendsPage', () => {
       );
     const { getUsageHistory } = renderPage({ onSetHistoryEnabled });
     await screen.findByText('Weekly limit');
-    const collectionSwitch = screen.getByRole('switch', { name: 'Local history collection' });
+    const collectionSwitch = openLocalHistory();
 
     act(() => {
       collectionSwitch.click();
@@ -611,7 +659,7 @@ describe('TrendsPage', () => {
     const { getUsageHistory } = renderPage({ onSetHistoryEnabled });
     await screen.findByText('Weekly limit');
 
-    const collectionSwitch = screen.getByRole('switch', { name: 'Local history collection' });
+    const collectionSwitch = openLocalHistory();
     fireEvent.click(collectionSwitch);
 
     expect(await screen.findByText('Unable to update history collection.')).toBeTruthy();
@@ -651,6 +699,7 @@ describe('TrendsPage', () => {
     renderPage({ getUsageHistory, listenForUsageHistory, onClearUsageHistory });
     await screen.findByText('Weekly limit');
 
+    openLocalHistory();
     fireEvent.click(screen.getByRole('button', { name: 'Clear history' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
 
@@ -677,6 +726,7 @@ describe('TrendsPage', () => {
     const { onClearUsageHistory } = renderPage({ getUsageHistory });
     expect(await screen.findByText(/Only part is available/)).toBeTruthy();
 
+    openLocalHistory();
     fireEvent.click(screen.getByRole('button', { name: 'Clear history' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(onClearUsageHistory).toHaveBeenCalledTimes(1));

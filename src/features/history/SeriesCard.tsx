@@ -1,14 +1,15 @@
-import { CycleList, RangeSummaryView } from './HistoryDetails';
-import type { CycleSummary } from '@/contracts/history';
-import { forecastText, useForecastClock } from '@/features/usage/forecastPresentation';
-import { Alert, Box, Button, Card, CardContent, Stack, Typography, useTheme } from '@mui/material';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
+import MouseRoundedIcon from '@mui/icons-material/MouseRounded';
+import SettingsEthernetRoundedIcon from '@mui/icons-material/SettingsEthernetRounded';
+import { Alert, Box, Card, IconButton, Stack, Typography, useTheme } from '@mui/material';
+import { useEffectEvent, useLayoutEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Area,
   AreaChart,
   CartesianGrid,
   ReferenceLine,
+  ReferenceDot,
   ReferenceArea,
   ResponsiveContainer,
   Tooltip,
@@ -18,35 +19,36 @@ import {
   useXAxisInverseDataSnapScale,
 } from 'recharts';
 
-import { formatDateTime, formatDuration } from '@/shared/format';
-import type { UsageHistoryRequest, UsageHistorySeries } from '@/contracts/history';
+import type { CycleSummary, UsageHistoryRequest, UsageHistorySeries } from '@/contracts/history';
+import { forecastText, useForecastClock } from '@/features/usage/forecastPresentation';
+import { formatDateTime } from '@/shared/format';
+import { CycleList, RangeSummaryView } from './HistoryDetails';
+import { SeriesSummary } from './SeriesSummary';
 
 import {
-  type TrendsTranslationKey,
   prepareChartData,
   validHistoryPoints,
-  formatAxisTime,
-  clampPercent,
-  safeConsumptionPercent,
+  historyTimeAxis,
   fallbackWindowLabel,
   forecastMessage,
 } from './chartData';
 import { useRangeSelection } from './useRangeSelection';
+
 interface SeriesCardProps {
   accountId: string | null;
   request: UsageHistoryRequest;
   series: UsageHistorySeries;
+  sampleCount: number;
   language: 'zh-CN' | 'en';
-  translate: (key: TrendsTranslationKey, options?: Record<string, unknown>) => string;
-  translateAny: (key: string, options?: Record<string, unknown>) => string;
 }
 
 /** 捕获绘图区点击，避免曲线填充层拦住选择，也不依赖异步悬浮状态。 */
 function RangeClickLayer({ onSelect }: { onSelect: (timestamp: number) => void }) {
+  const handleSelect = useEffectEvent(onSelect);
   const plot = usePlotArea();
   const inverse = useXAxisInverseDataSnapScale();
   const marker = useRef<SVGGElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const svg = marker.current?.ownerSVGElement;
     if (!plot || !inverse || !svg) return;
     const select = (event: MouseEvent) => {
@@ -63,23 +65,16 @@ function RangeClickLayer({ onSelect }: { onSelect: (timestamp: number) => void }
         local.y > plot.y + plot.height
       )
         return;
-      onSelect(Number(inverse(local.x)));
+      handleSelect(Number(inverse(local.x)));
     };
     svg.addEventListener('click', select, true);
     return () => svg.removeEventListener('click', select, true);
-  }, [plot, inverse, onSelect]);
+  }, [plot, inverse]);
   return <g ref={marker} aria-hidden="true" />;
 }
 
-export function SeriesCard({
-  accountId,
-  request,
-  series,
-  language,
-  translate,
-  translateAny,
-}: SeriesCardProps) {
-  const { t: featureT } = useTranslation();
+export function SeriesCard({ accountId, request, series, sampleCount, language }: SeriesCardProps) {
+  const { t } = useTranslation();
   const forecastNow = useForecastClock();
   const { selection, setSelection, cursor, setCursor, rangeSummary, rangeError, start, end, selectPoint } =
     useRangeSelection(series, accountId);
@@ -88,73 +83,93 @@ export function SeriesCard({
   const gradientId = `usage-trend-${useId().replace(/:/g, '')}`;
   const chart = useMemo(() => prepareChartData(series.points), [series.points]);
   const points = useMemo(() => validHistoryPoints(series.points), [series.points]);
+  const axis = useMemo(() => historyTimeAxis(chart.domain, language), [chart.domain, language]);
   const activePoint = points[Math.min(cursor, points.length - 1)];
+  const [hovering, setHovering] = useState(false);
   const [chartFocused, setChartFocused] = useState(false);
-  const label = fallbackWindowLabel(series.fallbackLabel, series.windowSeconds, language, translateAny);
-  const current =
-    series.currentRemainingPercent === null
-      ? translateAny('common.unavailable')
-      : translate('trends.current.value', {
-          percent: Math.round(clampPercent(series.currentRemainingPercent)),
-        });
-  const consumed = translate('trends.consumed.value', {
-    percent: Math.round(safeConsumptionPercent(series.todayConsumedPercent)),
-  });
-  const forecast = forecastMessage(series.forecast.status, series.forecast.exhaustsAt, language, translate);
-  const basis = translate('trends.forecast.basis', {
-    count: series.forecast.sampleCount,
-    duration: formatDuration(series.forecast.observedSpanSeconds, language),
-    percent: Math.round(clampPercent(series.forecast.consumedPercent)),
-  });
+  const label = fallbackWindowLabel(series.fallbackLabel, series.windowSeconds, language, t);
+  const resetAt = series.currentResetAt ?? currentCycle?.resetAt ?? null;
+  const prediction =
+    series.currentResetAt || currentCycle
+      ? forecastText(series.forecast, resetAt, forecastNow, language)
+      : forecastMessage(series.forecast.status, series.forecast.exhaustsAt, language, t);
+  const latest = points.at(-1);
+  const selectedPoints = points.filter((p) => selection.includes(p.timestamp));
+  const span = chart.domain[1] - chart.domain[0];
+  const closeEndpoints =
+    selectedPoints.length === 2 && selectedPoints[1].timestamp - selectedPoints[0].timestamp < span * 0.09;
+  const useResetLegend = chart.resetMarkers.some(
+    (timestamp, index, markers) => index > 0 && timestamp - markers[index - 1] < span * 0.11,
+  );
+  const hasPace = points.some((point) => point.suggestedRemainingPercent != null);
+  const paceColor = theme.palette.text.secondary;
+  const primary = theme.palette.primary.main;
 
   return (
-    <Card
-      component="article"
-      variant="outlined"
-      aria-label={translate('trends.windowAria', { label })}
-      sx={{ overflow: 'visible' }}
-    >
-      <CardContent sx={{ p: 2.25, '&:last-child': { pb: 2.25 } }}>
+    <Box component="article" aria-label={t('trends.windowAria', { label })}>
+      <Card
+        variant="outlined"
+        sx={{
+          overflow: 'visible',
+          borderRadius: '15px',
+          p: 'clamp(12px, 2.6cqw, 20px)',
+          pb: 1.75,
+        }}
+      >
+        <SeriesSummary series={series} resetAt={resetAt} prediction={prediction} />
         <Stack
-          direction={{ xs: 'column', md: 'row' }}
-          spacing={1.5}
-          sx={{ justifyContent: 'space-between', alignItems: { xs: 'stretch', md: 'flex-start' } }}
+          direction="row"
+          sx={{
+            pt: 1.5,
+            borderTop: 1,
+            borderColor: 'divider',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: '4px 18px',
+            color: 'text.secondary',
+            typography: 'caption',
+          }}
         >
-          <Typography variant="h6" sx={{ fontWeight: 800 }}>
-            {label}
-          </Typography>
-          <Stack direction="row" sx={{ gap: 3, flexWrap: 'wrap', flexShrink: 0 }}>
-            <Box>
-              <Typography variant="caption" color="text.secondary">
-                {translate('trends.current.label')}
-              </Typography>
-              <Typography variant="subtitle1" sx={{ fontWeight: 750, color: 'primary.main' }}>
-                {current}
-              </Typography>
-            </Box>
-            <Box>
-              <Typography variant="caption" color="text.secondary">
-                {translate('trends.consumed.label')}
-              </Typography>
-              <Typography variant="subtitle1" sx={{ fontWeight: 800 }}>
-                {consumed}
-              </Typography>
-            </Box>
+          <Stack direction="row" sx={{ alignItems: 'center', gap: 0.75 }}>
+            <Box component="span" sx={{ width: 18, height: 3, borderRadius: 1, bgcolor: primary }} />
+            {t('trends.chart.remaining')}
           </Stack>
+          {hasPace && (
+            <Stack direction="row" sx={{ alignItems: 'center', gap: 0.75 }}>
+              <Box component="span" sx={{ width: 18, borderTop: '2px dashed', opacity: 0.75 }} />
+              {t('feature.suggestedRemaining')}
+            </Stack>
+          )}
+          {useResetLegend && (
+            <Stack direction="row" sx={{ alignItems: 'center', gap: 0.75 }}>
+              <Box component="span" sx={{ height: 14, borderLeft: '1px dashed' }} />
+              {t('trends.chart.reset')}
+            </Stack>
+          )}
+          {latest && (
+            <Box component="span" sx={{ ml: 'auto' }}>
+              {formatDateTime(new Date(points[0].timestamp).toISOString(), language)}
+              {points.length > 1 &&
+                ` – ${formatDateTime(new Date(latest.timestamp).toISOString(), language)}`}
+            </Box>
+          )}
         </Stack>
-
-        {chart.points.some((point) => point.suggestedRemainingPercent != null) && (
-          <Typography variant="caption" color="text.secondary">
-            {featureT('feature.paceLegend')}
-          </Typography>
-        )}
         {chart.points.length > 0 ? (
           <Box
             role="group"
             tabIndex={0}
-            onFocus={() => setChartFocused(true)}
+            onFocus={(event) => setChartFocused(event.target === event.currentTarget)}
+            onPointerEnter={() => setHovering(true)}
+            onPointerLeave={() => setHovering(false)}
+            onMouseDown={(event) => {
+              if (event.button !== 0) return;
+              event.preventDefault();
+              event.currentTarget.focus({ preventScroll: true });
+              setChartFocused(false);
+            }}
             onBlur={() => setChartFocused(false)}
             onKeyDown={(event) => {
+              setChartFocused(true);
               if (event.key === 'Escape') setSelection([]);
               if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
                 event.preventDefault();
@@ -167,15 +182,15 @@ export function SeriesCard({
                 selectPoint(activePoint.timestamp);
               }
             }}
-            aria-label={translate('trends.chart.aria', { label })}
-            aria-description={featureT('feature.rangeHint')}
-            sx={{ width: '100%', height: 236, mt: 1.5 }}
+            aria-label={t('trends.chart.aria', { label })}
+            aria-description={t('feature.rangeHint')}
+            sx={{ width: '100%', height: 224, mt: 0.75 }}
           >
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chart.points} margin={{ top: 14, right: 12, bottom: 4, left: -12 }}>
+              <AreaChart data={chart.points} margin={{ top: 24, right: 20, bottom: 0, left: -7 }}>
                 <defs>
                   <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor={theme.palette.primary.main} stopOpacity={0.36} />
+                    <stop offset="5%" stopColor={theme.palette.primary.main} stopOpacity={0.22} />
                     <stop offset="95%" stopColor={theme.palette.primary.main} stopOpacity={0.03} />
                   </linearGradient>
                 </defs>
@@ -185,11 +200,12 @@ export function SeriesCard({
                   type="number"
                   scale="time"
                   domain={chart.domain}
-                  tickFormatter={(value: number) => formatAxisTime(value, request, language)}
+                  {...axis}
+                  interval="preserveStartEnd"
                   tick={{ fill: theme.palette.text.secondary, fontSize: 11 }}
                   tickLine={false}
                   axisLine={{ stroke: theme.palette.divider }}
-                  minTickGap={28}
+                  minTickGap={18}
                 />
                 <YAxis
                   domain={[0, 100]}
@@ -201,7 +217,7 @@ export function SeriesCard({
                   axisLine={false}
                 />
                 {start !== null && end !== null && (
-                  <ReferenceArea x1={start} x2={end} fill={theme.palette.primary.main} fillOpacity={0.15} />
+                  <ReferenceArea x1={start} x2={end} fill={theme.palette.primary.main} fillOpacity={0.08} />
                 )}
                 {chartFocused && activePoint && (
                   <ReferenceLine
@@ -210,15 +226,19 @@ export function SeriesCard({
                     strokeDasharray="3 3"
                   />
                 )}
-                {selection.map((point, index) => (
+                {selectedPoints.map((point) => (
                   <ReferenceLine
-                    key={`selection-${index}`}
-                    x={point}
-                    stroke={theme.palette.primary.main}
-                    strokeWidth={2}
+                    key={point.timestamp}
+                    segment={[
+                      { x: point.timestamp, y: 0 },
+                      { x: point.timestamp, y: point.remainingPercent },
+                    ]}
+                    stroke={primary}
+                    strokeDasharray="4 3"
                   />
                 ))}
                 <Tooltip
+                  active={hovering ? undefined : false}
                   content={
                     selection.length === 2 && !rangeError
                       ? () => (
@@ -241,8 +261,8 @@ export function SeriesCard({
                   formatter={(value, name) => [
                     `${Math.round(Number(Array.isArray(value) ? value[0] : value))}%`,
                     name === 'suggestedRemainingPercent'
-                      ? featureT('feature.suggestedRemaining')
-                      : translate('trends.chart.remaining'),
+                      ? t('feature.suggestedRemaining')
+                      : t('trends.chart.remaining'),
                   ]}
                   labelFormatter={(value) => formatDateTime(new Date(Number(value)).toISOString(), language)}
                   contentStyle={{
@@ -256,14 +276,16 @@ export function SeriesCard({
                   <ReferenceLine
                     key={timestamp}
                     x={timestamp}
-                    stroke={theme.palette.warning.main}
+                    stroke={paceColor}
                     strokeDasharray="4 4"
-                    label={{
-                      value: translate('trends.chart.reset'),
-                      position: 'insideTopRight',
-                      fill: theme.palette.text.secondary,
-                      fontSize: 11,
-                    }}
+                    label={
+                      !useResetLegend && {
+                        value: t('trends.chart.reset'),
+                        position: 'top',
+                        fill: theme.palette.text.secondary,
+                        fontSize: 11,
+                      }
+                    }
                   />
                 ))}
                 <Area
@@ -271,83 +293,127 @@ export function SeriesCard({
                   dataKey="remainingPercent"
                   connectNulls={false}
                   stroke={theme.palette.primary.main}
-                  strokeWidth={2}
+                  strokeWidth={2.5}
                   fill={`url(#${gradientId})`}
                   activeDot={{ r: 4 }}
-                  dot={chart.points.filter((point) => point.remainingPercent !== null).length <= 12}
+                  dot={points.length <= 12}
                   isAnimationActive={false}
                 />
                 <Area
                   type="linear"
                   dataKey="suggestedRemainingPercent"
                   connectNulls={false}
-                  stroke={theme.palette.text.secondary}
-                  strokeDasharray="6 4"
+                  stroke={paceColor}
+                  strokeOpacity={0.75}
+                  strokeDasharray="5 5"
                   fill="none"
                   dot={false}
                   activeDot={false}
                   isAnimationActive={false}
                 />
-                <RangeClickLayer onSelect={selectPoint} />
+                {latest && (
+                  <ReferenceDot
+                    x={latest.timestamp}
+                    y={latest.remainingPercent}
+                    r={4.5}
+                    fill={primary}
+                    stroke={theme.palette.background.paper}
+                    strokeWidth={1.5}
+                  />
+                )}
+                {selectedPoints.map((point, index) => (
+                  <ReferenceDot
+                    key={point.timestamp}
+                    x={point.timestamp}
+                    y={point.remainingPercent}
+                    r={4.5}
+                    fill={theme.palette.background.paper}
+                    stroke={primary}
+                    strokeWidth={2.5}
+                    label={{
+                      value: `${point.remainingPercent}%`,
+                      position: index === 1 && closeEndpoints ? 'bottom' : 'top',
+                      fontSize: 12,
+                      fontWeight: 700,
+                      fill: primary,
+                    }}
+                  />
+                ))}
+                <RangeClickLayer
+                  onSelect={(timestamp) => {
+                    setChartFocused(false);
+                    selectPoint(timestamp);
+                  }}
+                />
               </AreaChart>
             </ResponsiveContainer>
           </Box>
         ) : (
           <Alert severity="info" sx={{ mt: 1.5 }}>
-            {translate('trends.chart.noData')}
+            {t('trends.chart.noData')}
           </Alert>
         )}
 
         {chartFocused && activePoint && (
           <Typography component="p" color="primary" variant="body2" aria-live="polite">
             {formatDateTime(new Date(activePoint.timestamp).toISOString(), language)} ·{' '}
-            {translate('trends.current.value', { percent: activePoint.remainingPercent })}
+            {t('trends.current.value', { percent: activePoint.remainingPercent })}
           </Typography>
         )}
-        <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
-          <Typography variant="caption" color="text.secondary">
-            {featureT('feature.rangeHint')}
-          </Typography>
-          <Button size="small" disabled={!selection.length} onClick={() => setSelection([])}>
-            {featureT('feature.clear')}
-          </Button>
-        </Stack>
-        {selection.length === 2 && (
-          <Box sx={{ mt: 1 }}>
-            {rangeError ? (
-              <Alert severity="error">{translate('trends.loadError')}</Alert>
+        <Stack
+          direction="row"
+          sx={{
+            mt: 1.25,
+            py: 1,
+            px: 1.5,
+            minHeight: 44,
+            alignItems: 'center',
+            gap: 1,
+            borderRadius: 1,
+            bgcolor: selection.length ? 'action.selected' : 'background.default',
+            color: selection.length ? 'text.primary' : 'text.secondary',
+          }}
+        >
+          {selection.length ? (
+            <SettingsEthernetRoundedIcon color="primary" fontSize="small" />
+          ) : (
+            <MouseRoundedIcon sx={{ fontSize: 17 }} />
+          )}
+          {selection.length === 2 ? (
+            rangeError ? (
+              <Alert severity="error">{t('trends.loadError')}</Alert>
             ) : (
               <RangeSummaryView summary={rangeSummary} />
-            )}
-          </Box>
-        )}
-        <Box sx={{ mt: 1.5, pt: 1.5, borderTop: 1, borderColor: 'divider' }}>
-          <Typography variant="caption" color="text.secondary">
-            {translate('trends.forecast.label')}
-          </Typography>
-          <Typography variant="body2" sx={{ mt: 0.25, fontWeight: 700 }}>
-            {series.currentResetAt || currentCycle
-              ? forecastText(
-                  series.forecast,
-                  series.currentResetAt ?? currentCycle?.resetAt ?? null,
-                  forecastNow,
-                  language,
-                )
-              : forecast}
-          </Typography>
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.45 }}>
-            {basis}
-          </Typography>
-        </Box>
-        <CycleList
-          accountId={accountId}
-          now={forecastNow}
-          windowId={series.windowId}
-          request={request}
-          lastSampleAt={series.points.at(-1)?.sampledAt}
-          onCurrentCycle={setCurrentCycle}
-        />
-      </CardContent>
-    </Card>
+            )
+          ) : (
+            <Typography variant="caption" aria-live="polite">
+              {selection.length === 1
+                ? `${formatDateTime(new Date(selection[0]).toISOString(), language)} · ${t('trends.selectEnd')}`
+                : t('feature.rangeHint')}
+            </Typography>
+          )}
+          {!!selection.length && (
+            <IconButton
+              size="small"
+              color="primary"
+              aria-label={t('feature.clear')}
+              onClick={() => setSelection([])}
+              sx={{ ml: 'auto' }}
+            >
+              <CloseRoundedIcon fontSize="small" />
+            </IconButton>
+          )}
+        </Stack>
+      </Card>
+      <CycleList
+        accountId={accountId}
+        now={forecastNow}
+        windowId={series.windowId}
+        request={request}
+        sampleCount={sampleCount}
+        lastSampleAt={series.points.at(-1)?.sampledAt}
+        onCurrentCycle={setCurrentCycle}
+      />
+    </Box>
   );
 }

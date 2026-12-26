@@ -225,13 +225,17 @@ export const en = {
     },
     trends: {
       title: 'Usage trends',
-      subtitle: 'See lightweight usage history retained permanently on this device.',
+      latest: 'Latest sample {{date}}',
+      sinceMidnight: 'Since local midnight',
+      cycleStart: 'First sample',
+      exhaustion: 'Exhaustion',
+      selectEnd: 'Select another point to inspect this range',
       range: {
         aria: 'History range',
         hours24: '24 hours',
         days7: '7 days',
-        days30: 'Last 30 days',
-        all: 'All history',
+        days30: '30 days',
+        all: 'All',
         custom: 'Custom',
         customApplied: 'Custom range',
       },
@@ -255,9 +259,10 @@ export const en = {
       partialCoverageFrom:
         'Only part of this range exists in local history. Available data starts {{date}}; missing time is not reconstructed.',
       localOnly: {
+        button: 'Local history',
         title: 'Retained permanently on this device',
         description:
-          'History is not evicted by age or size, is never uploaded, and can be paused or cleared for the current account.',
+          'History stays on this device, separate for each account. It is never uploaded or deleted by age or size. Pausing keeps existing records available.',
       },
       collection: {
         label: 'Local history collection',
@@ -293,13 +298,14 @@ export const en = {
         recovered: 'Damaged history was reset safely.',
         unavailable: 'Local history storage is unavailable.',
       },
-      summary: '{{count}} samples · latest {{date}}',
+      summary_one: '{{count}} sample in this range',
+      summary_other: '{{count}} samples in this range',
       windowAria: '{{label}} trend',
       current: { label: 'Current remaining', value: '{{percent}}% remaining' },
       consumed: { label: "Today's consumption", value: '{{percent}}% consumed' },
       chart: {
         aria: '{{label}} history chart',
-        remaining: 'Remaining',
+        remaining: 'Actual remaining',
         reset: 'Reset',
         noData: 'Not enough chart data.',
       },
