@@ -29,7 +29,7 @@ Weekly limit · 93% remaining · Target ≥ 71% · resets 2026/12/18
 
 Targets follow the local clock. Actual balances update on successful refreshes. A five-hour reset on a different day includes the date. If the cycle timing is unavailable, the target stays hidden. The tray keeps working while the windows are hidden or released in lightweight mode.
 
-[What’s new in v0.10.0](docs/releases/v0.10.0.md) · [Tray menu screenshot](docs/images/tray-en.png)
+[What’s new in v0.11.0](docs/releases/v0.11.0.md) · [Tray menu screenshot](docs/images/tray-en.png)
 
 ## Quick start
 

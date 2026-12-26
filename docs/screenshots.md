@@ -1,6 +1,6 @@
-# CodexUsageBar v0.10.0 · Screenshots / 截图
+# CodexUsageBar v0.11.0 · Screenshots / 截图
 
-[English README](../README.md) · [中文 README](../README-zh.md) · [Release notes / 更新说明](releases/v0.10.0.md)
+[English README](../README.md) · [中文 README](../README-zh.md) · [Release notes / 更新说明](releases/v0.11.0.md)
 
 | View / 页面 | English | 简体中文 |
 | --- | --- | --- |

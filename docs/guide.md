@@ -1,4 +1,4 @@
-# CodexUsageBar v0.10.0 guide
+# CodexUsageBar v0.11.0 guide
 
 [README](../README.md) · [简体中文](guide-zh.md) · [Architecture](architecture.md) · [IPC reference](ipc.md) · [Screenshot instructions](screenshots.md)
 
@@ -104,11 +104,11 @@ Look under `src-tauri/target/release/bundle/nsis/` or `dmg/`. Check the Windows 
 
 ## Publish a stable release
 
-1. Align `package.json`, `src-tauri/Cargo.toml`, the app entry in `src-tauri/Cargo.lock` and `src-tauri/tauri.conf.json`. Add bilingual notes in [`docs/releases/v0.10.0.md`](releases/v0.10.0.md). Review the [screenshots](screenshots.md) using synthetic accounts and run the checks above.
+1. Align `package.json`, `src-tauri/Cargo.toml`, the app entry in `src-tauri/Cargo.lock` and `src-tauri/tauri.conf.json`. Add bilingual notes in [`docs/releases/v0.11.0.md`](releases/v0.11.0.md). Review the [screenshots](screenshots.md) using synthetic accounts and run the checks above.
 2. Merge into `master` and run `git push origin master`. Wait for [build-and-release](../.github/workflows/build.yml) to pass on that exact commit. Branch CI validates and builds unsigned installers for Windows x64 and ARM64, Intel Mac and Apple silicon.
-3. Tag only the validated commit. For v0.10.0, with `master` still at that commit, run `git tag -a v0.10.0 master -m "CodexUsageBar v0.10.0"` then `git push origin v0.10.0`. Stable releases use `vX.Y.Z`. Signing steps use the GitHub Actions secret `TAURI_SIGNING_PRIVATE_KEY` and, for an encrypted key, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+3. Tag only the validated commit. For v0.11.0, with `master` still at that commit, run `git tag -a v0.11.0 master -m "CodexUsageBar v0.11.0"` then `git push origin v0.11.0`. Stable releases use `vX.Y.Z`. Signing steps use the GitHub Actions secret `TAURI_SIGNING_PRIVATE_KEY` and, for an encrypted key, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 4. Follow the tag workflow. It checks the 14 nonempty build assets, generates `latest.json` and verifies four updater signatures against the embedded public key. It creates or resumes a draft and publishes only after all **15 assets** match. It refuses to overwrite a published release.
-5. Check the public release with `gh release view v0.10.0 --json isDraft,isPrerelease,assets,url`. Verify the [stable manifest](https://github.com/creamtea47/codex-usage-bar/releases/latest/download/latest.json) has the released version and all four platform entries. Use a new patch version for fixes after publication.
+5. Check the public release with `gh release view v0.11.0 --json isDraft,isPrerelease,assets,url`. Verify the [stable manifest](https://github.com/creamtea47/codex-usage-bar/releases/latest/download/latest.json) has the released version and all four platform entries. Use a new patch version for fixes after publication.
 
 | Assets for x64 and arm64 | Count |
 |---|---:|

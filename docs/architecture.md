@@ -1,4 +1,4 @@
-# CodexUsageBar v0.10.0 工程架构
+# CodexUsageBar v0.11.0 工程架构
 
 [使用与开发指南](guide-zh.md) · [English guide](guide.md) · [IPC 参考](ipc.md) · [截图指南](screenshots.md)
 

@@ -1,4 +1,4 @@
-# CodexUsageBar v0.10.0 桌面 IPC 参考
+# CodexUsageBar v0.11.0 桌面 IPC 参考
 
 [工程架构](architecture.md) · [使用指南](guide-zh.md) · [English guide](guide.md)
 

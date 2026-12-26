@@ -1,4 +1,4 @@
-# CodexUsageBar v0.10.0 使用与开发指南
+# CodexUsageBar v0.11.0 使用与开发指南
 
 [返回首页](../README-zh.md) · [English](guide.md) · [工程架构](architecture.md) · [IPC 参考](ipc.md) · [截图指南](screenshots.md)
 
@@ -104,11 +104,11 @@ pnpm exec tauri build --bundles dmg --no-sign --ci --config src-tauri/tauri.unsi
 
 ## 发布稳定版
 
-1. 同步 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 的应用条目及 `src-tauri/tauri.conf.json` 中的版本。编写双语说明 [`docs/releases/v0.10.0.md`](releases/v0.10.0.md)。使用模拟账号按[截图指南](screenshots.md)核对界面，并完成上述检查。
+1. 同步 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 的应用条目及 `src-tauri/tauri.conf.json` 中的版本。编写双语说明 [`docs/releases/v0.11.0.md`](releases/v0.11.0.md)。使用模拟账号按[截图指南](screenshots.md)核对界面，并完成上述检查。
 2. 合并至 `master` 并执行 `git push origin master`。等待该提交的 [build-and-release](../.github/workflows/build.yml) 全部通过。分支 CI 会在 Windows x64、Windows ARM64、Intel Mac 和 Apple 芯片 Mac 上验证并构建无签名安装包。
-3. 仅给已验证的提交打标签。以 v0.10.0 为例，确认 `master` 仍指向该提交后执行 `git tag -a v0.10.0 master -m "CodexUsageBar v0.10.0"`，再执行 `git push origin v0.10.0`。稳定版标签格式为 `vX.Y.Z`。签名步骤从 GitHub Actions 密钥读取 `TAURI_SIGNING_PRIVATE_KEY`，加密私钥还需 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。
+3. 仅给已验证的提交打标签。以 v0.11.0 为例，确认 `master` 仍指向该提交后执行 `git tag -a v0.11.0 master -m "CodexUsageBar v0.11.0"`，再执行 `git push origin v0.11.0`。稳定版标签格式为 `vX.Y.Z`。签名步骤从 GitHub Actions 密钥读取 `TAURI_SIGNING_PRIVATE_KEY`，加密私钥还需 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。
 4. 跟踪标签工作流。它先检查 14 个非空构建产物，生成 `latest.json`，再用内置公钥校验 4 个更新包签名。工作流会创建或续用草稿，核对全部 **15 个附件**后发布，拒绝覆盖已发布的版本。
-5. 用 `gh release view v0.10.0 --json isDraft,isPrerelease,assets,url` 核实公开发布结果。确认[稳定版更新清单](https://github.com/creamtea47/codex-usage-bar/releases/latest/download/latest.json)中的版本和四个平台条目。已发布版本如需修复，请递增补丁版本号。
+5. 用 `gh release view v0.11.0 --json isDraft,isPrerelease,assets,url` 核实公开发布结果。确认[稳定版更新清单](https://github.com/creamtea47/codex-usage-bar/releases/latest/download/latest.json)中的版本和四个平台条目。已发布版本如需修复，请递增补丁版本号。
 
 | x64、arm64 两种架构的附件 | 数量 |
 |---|---:|
