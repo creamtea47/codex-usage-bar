@@ -75,7 +75,6 @@ fn import_deduplicates_rolls_back_failed_save_and_removes_only_copy() {
     save_doc(&source, &auth_document("second-secret")).unwrap();
     assert_eq!(store.import_with_binding(&source, None).unwrap(), id);
     assert_eq!(store.configs().len(), 1);
-    assert!(!store.config(&id).unwrap().auto_continue);
     let previous = fs::read(store.auth_path(&id)).unwrap();
     fs::remove_file(store.directory.join("accounts.json")).unwrap();
     fs::create_dir(store.directory.join("accounts.json")).unwrap();

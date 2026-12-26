@@ -9,7 +9,6 @@ const bridgeMocks = vi.hoisted(() => ({ reportSettingsUiFault: vi.fn() }));
 vi.mock('@/features/usage/usageApi', () => ({ usageApi: bridgeMocks }));
 vi.mock('@/features/settings/settingsApi', () => ({ settingsApi: bridgeMocks }));
 vi.mock('./historyApi', () => ({ historyApi: bridgeMocks }));
-vi.mock('@/features/continuation/continuationApi', () => ({ continuationApi: bridgeMocks }));
 vi.mock('@/features/updates/updateApi', () => ({ updateApi: bridgeMocks }));
 vi.mock('@/features/notifications/notificationApi', () => ({ notificationApi: bridgeMocks }));
 vi.mock('react-i18next', async (importOriginal) => {

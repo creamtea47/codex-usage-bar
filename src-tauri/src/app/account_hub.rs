@@ -1,6 +1,3 @@
-use crate::app::continuation::STATE_FILE_NAME as QUOTA_AUTO_CONTINUE_STATE_FILE_NAME;
-use crate::app::continuation_scheduler::quota_auto_continue_error_key;
-use crate::app::continuation_scheduler::start_quota_auto_continue_loop;
 use crate::app::refresh::refresh_and_emit;
 use crate::app::refresh::start_refresh_loop;
 use crate::app::state::AppState;
@@ -11,8 +8,8 @@ use crate::infra::accounts;
 use crate::infra::auth;
 use crate::infra::credit_baseline::STATE_FILE_NAME as RESET_CREDIT_NOTIFICATION_STATE_FILE_NAME;
 use crate::infra::usage::UsageClient;
+use crate::infra::weekly_reset;
 use crate::ipc::events::emit_dashboard;
-use crate::ipc::events::emit_quota_auto_continue_status;
 use crate::ipc::events::emit_usage_history_updated;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -27,7 +24,7 @@ use crate::infra::accounts::AccountView;
 use crate::infra::accounts::ManagedAccount;
 use std::{fs, path::Path};
 
-/// 复用现有单账号状态机；每个状态机独立锁定刷新、通知与接续，共享窗口设置和历史存储。
+/// 复用现有单账号状态机；每个状态机独立处理刷新和通知，共享窗口设置和历史存储。
 pub(crate) struct AccountHub {
     pub store: Arc<AccountStore>,
     pub(crate) root: Arc<AppState>,
@@ -88,8 +85,7 @@ impl AccountHub {
             .iter()
             .any(|s| s.account.as_ref().is_some_and(|a| a.id == id));
         for state in added {
-            start_refresh_loop(app.clone(), state.clone());
-            start_quota_auto_continue_loop(app.clone(), state);
+            start_refresh_loop(app.clone(), state);
         }
         if already_running {
             let state = self.resolve(Some(&id))?;
@@ -122,8 +118,7 @@ impl AccountHub {
                 self.root.shared.clone(),
                 &directory,
                 Some(account),
-            )
-            .map_err(quota_auto_continue_error_key)?;
+            );
             let child = Arc::new(child);
             runtimes.insert(config.id.clone(), child.clone());
             added.push(child);
@@ -146,12 +141,17 @@ impl AccountHub {
             .map(AccountIdentity::AccountId)
             .unwrap_or_else(|| AccountIdentity::Token(&credentials.access_token));
         for name in [
-            QUOTA_AUTO_CONTINUE_STATE_FILE_NAME,
+            weekly_reset::STATE_FILE_NAME,
             RESET_CREDIT_NOTIFICATION_STATE_FILE_NAME,
         ] {
             let source = self.root.shared.settings_path.with_file_name(name);
             let target = directory.join(name);
-            if target.exists() || !source.exists() {
+            // 账号已有的基线优先于旧单账号目录中的副本。
+            if target.exists()
+                || !source.exists()
+                || (name == weekly_reset::STATE_FILE_NAME
+                    && directory.join(weekly_reset::LEGACY_FILE_NAME).exists())
+            {
                 continue;
             }
             let Ok(bytes) = fs::read(&source) else {
@@ -172,11 +172,6 @@ impl AccountHub {
                 });
             if matches {
                 accounts::atomic_write(&target, &bytes)?;
-                if name == QUOTA_AUTO_CONTINUE_STATE_FILE_NAME {
-                    let mut config = account.config().ok_or("accountMissing")?;
-                    config.auto_continue = self.root.current_settings().quota_auto_continue_enabled;
-                    self.store.update(config)?;
-                }
             }
         }
         Ok(())
@@ -262,9 +257,6 @@ pub(crate) async fn publish_selection(app: &AppHandle, hub: &AccountHub) -> Resu
     emit_accounts_changed(app);
     emit_dashboard(app, snapshot);
     emit_usage_history_updated(app, state.account.as_ref().map(|a| a.id.clone()));
-    if state.account.is_some() {
-        emit_quota_auto_continue_status(app, &state);
-    }
     Ok(())
 }
 

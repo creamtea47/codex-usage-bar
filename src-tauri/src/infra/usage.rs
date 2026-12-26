@@ -64,9 +64,25 @@ pub(crate) use crate::domain::usage::{ResetCreditAvailability, UsageAccountIdent
 #[derive(Clone)]
 pub struct UsageClient {
     client: HttpClient,
+    #[cfg(test)]
+    usage_endpoint: Option<String>,
 }
 
 impl UsageClient {
+    #[cfg(test)]
+    pub(crate) fn for_test_server(base: &str) -> Self {
+        Self {
+            client: HttpClient::fixed(
+                Client::builder()
+                    .no_proxy()
+                    .timeout(StdDuration::from_secs(5))
+                    .build()
+                    .unwrap(),
+            ),
+            usage_endpoint: Some(format!("{base}/backend-api/wham/usage")),
+        }
+    }
+
     /// 只 GET 卡片明细，复用同一客户端、代理与超时策略；原始卡 ID 不离开解析栈。
     pub async fn fetch_reset_credit_details(
         &self,
@@ -110,6 +126,8 @@ impl UsageClient {
     pub fn new() -> Result<Self, UsageError> {
         Ok(Self {
             client: HttpClient::new(20),
+            #[cfg(test)]
+            usage_endpoint: None,
         })
     }
 
@@ -123,6 +141,9 @@ impl UsageClient {
         &self,
         credentials: crate::infra::auth::AuthCredentials,
     ) -> Result<FetchedDashboard, UsageError> {
+        let endpoint = USAGE_ENDPOINT;
+        #[cfg(test)]
+        let endpoint = self.usage_endpoint.as_deref().unwrap_or(endpoint);
         let account_identity = credentials
             .account_id
             .clone()
@@ -132,7 +153,7 @@ impl UsageClient {
             .client
             .build()
             .map_err(|_| UsageError::Client)?
-            .get(USAGE_ENDPOINT)
+            .get(endpoint)
             .bearer_auth(&credentials.access_token)
             .header("Accept", "application/json")
             .header("Cache-Control", "no-cache")

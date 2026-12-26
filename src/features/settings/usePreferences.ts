@@ -157,7 +157,6 @@ export function usePreferences(setFeedback: (message: Feedback) => void) {
   );
 
   return {
-    enqueueSettingsMutation,
     settings,
     trendsOperationRevision,
     isSaving,

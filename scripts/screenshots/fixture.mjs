@@ -59,8 +59,6 @@ const account = {
   enabled: true,
   boundToCodex: true,
   authStatus: 'ready',
-  autoContinue: true,
-  model: null,
   canRefresh: true,
   expiresAt: time(3600),
   dashboard,
@@ -88,7 +86,6 @@ const settings = {
   ...defaultSettings,
   language: zh ? 'zh-CN' : 'en',
   theme: options.get('theme') ?? 'light',
-  quotaAutoContinueEnabled: true,
   autoLightweight: true,
   silentStartup: true,
   notifications: { ...defaultSettings.notifications, enabled: true, quietHoursEnabled: true },
@@ -208,23 +205,6 @@ export async function invoke(command, args) {
           forecast,
         },
       ];
-    case 'get_quota_auto_continue_status':
-      return {
-        accountId: 'demo',
-        enabled: true,
-        phase: 'scheduled',
-        targetResetAt: time(5 * day),
-        nextAttemptAt: time(5 * day),
-        attemptedCount: 0,
-        lastAttemptAt: null,
-        lastSuccessAt: null,
-        lastErrorCode: null,
-        selectedModel: null,
-        lastAutomaticResult: null,
-        lastManualResult: null,
-        lastTriggerReason: null,
-        lastResetDetectedAt: null,
-      };
     default:
       throw new Error('Unexpected IPC: ' + command);
   }

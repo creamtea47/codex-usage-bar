@@ -1,5 +1,4 @@
 use crate::app::account_hub::AccountHub;
-use crate::app::continuation_scheduler::start_quota_auto_continue_loop;
 use crate::app::lightweight;
 use crate::app::refresh::start_refresh_loop;
 use crate::app::state::resolved_language;
@@ -80,10 +79,11 @@ pub fn run() {
 
             let usage_client =
                 UsageClient::new().map_err(|error| io::Error::other(error.to_string()))?;
-            let state = Arc::new(
-                AppState::new(usage_client, stored_settings.clone(), settings_path)
-                    .map_err(|_| io::Error::other("无法初始化额度自动接续运行时。"))?,
-            );
+            let state = Arc::new(AppState::new(
+                usage_client,
+                stored_settings.clone(),
+                settings_path,
+            ));
             app.manage(state.clone());
             app.manage(lightweight::Runtime::default());
 
@@ -119,8 +119,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             crate::app::network::watch(app.handle().clone());
             for account in hub.all() {
-                start_refresh_loop(app.handle().clone(), account.clone());
-                start_quota_auto_continue_loop(app.handle().clone(), account);
+                start_refresh_loop(app.handle().clone(), account);
             }
             start_update_check_loop(app.handle().clone(), state);
             Ok(())
@@ -174,16 +173,12 @@ pub fn run() {
             crate::ipc::accounts::remove_account,
             crate::ipc::accounts::apply_codex_account,
             crate::ipc::accounts::restore_codex_account,
-            crate::ipc::continuation::get_account_models,
             crate::ipc::usage::get_reset_credit_details,
             crate::ipc::history::get_usage_analytics,
             crate::ipc::usage::get_dashboard,
             crate::ipc::usage::refresh_dashboard,
             crate::ipc::settings::get_settings,
             crate::ipc::settings::save_settings,
-            crate::ipc::continuation::get_quota_auto_continue_status,
-            crate::ipc::continuation::set_quota_auto_continue_enabled,
-            crate::ipc::continuation::test_quota_auto_continue,
             crate::ipc::notifications::set_notifications_enabled,
             crate::ipc::notifications::send_test_notification,
             crate::ipc::history::get_usage_history,

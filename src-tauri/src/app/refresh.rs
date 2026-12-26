@@ -15,7 +15,6 @@ use crate::infra::credit_baseline as reset_credit_notification;
 use crate::infra::network;
 use crate::infra::usage;
 use crate::ipc::events::emit_dashboard;
-use crate::ipc::events::emit_quota_auto_continue_status;
 use crate::ipc::events::emit_usage_history_updated;
 use chrono::DateTime;
 use chrono::Duration as ChronoDuration;
@@ -123,7 +122,6 @@ impl AppState {
                         snapshot,
                         should_emit: false,
                         history_effect: HistoryRefreshEffect::default(),
-                        quota_auto_continue_changed: false,
                         reset_credit_observation: None,
                     };
                 }
@@ -152,15 +150,14 @@ impl AppState {
                     .unwrap_or_else(|v| v.into_inner()) = Some(fetched.profile.clone());
                 let mut fresh = fetched.snapshot;
                 fresh.account_id = self.account.as_ref().map(|a| a.id.clone());
-                let quota_auto_continue_changed = self.quota_auto_continue.observe_dashboard(
-                    self.current_settings().quota_auto_continue_enabled,
+                let generation = self.weekly_reset.observe_dashboard(
                     &fetched.account_identity,
                     &fresh,
                     Utc::now(),
                 );
                 // 统一识别器必须先换代，趋势才能把当前成功快照写入正确 generation。
                 let history_effect = self
-                    .apply_history_to_snapshot(&mut fresh, &fetched.account_identity)
+                    .apply_history_to_snapshot(&mut fresh, &fetched.account_identity, generation)
                     .await;
                 self.consecutive_failures.store(0, Ordering::Relaxed);
                 let _schedule_guard = self.schedule_guard.lock().await;
@@ -182,7 +179,6 @@ impl AppState {
                     was_successful: true,
                     should_emit: true,
                     history_effect,
-                    quota_auto_continue_changed,
                     reset_credit_observation: Some(ResetCreditObservation {
                         account_identity: fetched.account_identity,
                         availability: fetched.reset_credit_availability,
@@ -221,7 +217,6 @@ impl AppState {
                     was_successful: false,
                     should_emit: true,
                     history_effect: HistoryRefreshEffect::default(),
-                    quota_auto_continue_changed: false,
                     reset_credit_observation: None,
                 }
             }
@@ -467,9 +462,6 @@ pub(crate) async fn finalize_refresh_result(
     }
     if result.should_emit && result.history_effect.changed {
         emit_usage_history_updated(app, state.account.as_ref().map(|a| a.id.clone()));
-    }
-    if result.should_emit && result.quota_auto_continue_changed {
-        emit_quota_auto_continue_status(app, state);
     }
     let snapshot = result.snapshot;
     account_hub::emit_accounts_changed(app);

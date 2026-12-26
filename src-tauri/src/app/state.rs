@@ -1,6 +1,3 @@
-use crate::app::continuation::QuotaAutoContinueErrorCode;
-use crate::app::continuation::QuotaAutoContinueRuntime;
-use crate::app::continuation::STATE_FILE_NAME as QUOTA_AUTO_CONTINUE_STATE_FILE_NAME;
 use crate::domain::history::AccountIdentity;
 use crate::domain::history::HistoryStorageStatus;
 use crate::domain::history::UsageHistory;
@@ -24,6 +21,7 @@ use crate::infra::settings::update_preferences;
 use crate::infra::usage::ResetCreditAvailability;
 use crate::infra::usage::UsageAccountIdentity;
 use crate::infra::usage::UsageClient;
+use crate::infra::weekly_reset::WeeklyResetRuntime;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -62,7 +60,7 @@ pub(crate) struct AppState {
     pub(crate) refresh_generation: AtomicU64,
     /// 串行化 deadline 的读取、验证和写入，避免在途刷新覆盖刚保存的刷新间隔。
     pub(crate) schedule_guard: AsyncMutex<()>,
-    pub(crate) quota_auto_continue: QuotaAutoContinueRuntime,
+    pub(crate) weekly_reset: WeeklyResetRuntime,
     pub(crate) reset_credit_notifications: ResetCreditNotificationRuntime,
     /// 让通知设置发布与 baseline 重建相对通知评估保持原子。
     pub(crate) notification_evaluation_guard: StdMutex<()>,
@@ -97,7 +95,6 @@ pub(crate) struct RefreshResult {
     pub(crate) was_successful: bool,
     pub(crate) should_emit: bool,
     pub(crate) history_effect: HistoryRefreshEffect,
-    pub(crate) quota_auto_continue_changed: bool,
     pub(crate) reset_credit_observation: Option<ResetCreditObservation>,
 }
 
@@ -106,7 +103,7 @@ impl AppState {
         usage_client: UsageClient,
         stored_settings: StoredSettings,
         settings_path: PathBuf,
-    ) -> Result<Self, QuotaAutoContinueErrorCode> {
+    ) -> Self {
         let (update_check_sender, _) =
             watch::channel(stored_settings.preferences.auto_check_updates);
         let history_path = settings_path.with_file_name(USAGE_HISTORY_FILE_NAME);
@@ -155,14 +152,9 @@ impl AppState {
         shared: Arc<SharedState>,
         directory: &std::path::Path,
         account: Option<Arc<accounts::ManagedAccount>>,
-    ) -> Result<Self, QuotaAutoContinueErrorCode> {
+    ) -> Self {
         let (schedule_sender, _) = watch::channel(0_u64);
-        let mut continuation =
-            QuotaAutoContinueRuntime::new(directory.join(QUOTA_AUTO_CONTINUE_STATE_FILE_NAME))?;
-        if let Some(account) = account.as_ref() {
-            continuation.bind_account(account.clone());
-        }
-        Ok(Self {
+        Self {
             reset_credit_cache: StdMutex::new(reset_credit_details::ResetCreditCache::default()),
             reset_credit_query_guard: AsyncMutex::new(()),
             account_profile: StdMutex::new(None),
@@ -176,7 +168,7 @@ impl AppState {
             refresh_guard: AsyncMutex::new(()),
             refresh_generation: AtomicU64::new(0),
             schedule_guard: AsyncMutex::new(()),
-            quota_auto_continue: continuation,
+            weekly_reset: WeeklyResetRuntime::new(directory),
             reset_credit_notifications: ResetCreditNotificationRuntime::new(
                 directory.join(RESET_CREDIT_NOTIFICATION_STATE_FILE_NAME),
             ),
@@ -184,7 +176,7 @@ impl AppState {
             notification_tracker: StdMutex::new(NotificationTracker::new()),
             schedule_sender,
             consecutive_failures: AtomicU32::new(0),
-        })
+        }
     }
 
     pub(crate) fn stored_settings(&self) -> std::sync::MutexGuard<'_, StoredSettings> {
@@ -208,13 +200,7 @@ impl AppState {
     }
 
     pub(crate) fn current_settings(&self) -> Settings {
-        let mut settings = self.stored_settings().preferences.clone();
-        if let Some(account) = &self.account {
-            settings.quota_auto_continue_enabled = account
-                .config()
-                .is_some_and(|a| a.enabled && a.auto_continue);
-        }
-        settings
+        self.stored_settings().preferences.clone()
     }
 
     pub(crate) fn managed_account(&self) -> Result<&Arc<accounts::ManagedAccount>, String> {
@@ -294,10 +280,9 @@ pub(crate) fn resolved_language(preference: Language) -> Language {
 
 pub(crate) fn normalize_general_settings(requested: Settings, current: &Settings) -> Settings {
     let mut normalized = requested.normalized();
-    // 三个副作用开关必须走各自带权限/并发屏障的专属命令。
+    // 通知和历史采集开关必须走各自带权限/并发屏障的专属命令。
     normalized.notifications.enabled = current.notifications.enabled;
     normalized.history_enabled = current.history_enabled;
-    normalized.quota_auto_continue_enabled = current.quota_auto_continue_enabled;
     normalized
 }
 

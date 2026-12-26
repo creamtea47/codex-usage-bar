@@ -4,7 +4,7 @@
 
 **在桌面和托盘随时查看 Codex 额度，还能提前收到重置卡到期提醒。**
 
-适用于 Windows 和 macOS，支持多账号、用量趋势和可选的额度自动接续。
+适用于 Windows 和 macOS，支持多账号、用量趋势和额度提醒。
 
 [下载最新版本](https://github.com/creamtea47/codex-usage-bar/releases/latest) · [核心功能](#核心功能) · [截图](#截图) · [详细指南](docs/guide-zh.md)
 
@@ -59,11 +59,10 @@
 
 提醒依赖应用运行、成功刷新和系统权限。退出、休眠或断网时可能错过提醒。静默时段可跨午夜，除仍有效的到期提醒外，其他静默事件不会补发。
 
-## 账号、趋势与自动接续
+## 账号与趋势
 
 - **账号管理**可设置备注、分别启停监测，查看订阅、持卡数、当前可用数量和逐张有效期。切换正在查看的账号不会改变 Codex 登录。
 - **趋势**默认在本机按账号记录成功刷新时的额度百分比。可选额度窗口和时间范围，点选两点查看跨周期消耗。今日消耗从本地零点开始累计，跨重置可超过 100%。采样足够时可估算是否撑到重置。可以暂停采集或清除当前账号历史。
-- **额度自动接续**默认关闭。为账号开启后，检测到周额度恢复或到达目标重置时间时，会发出真实的最小 `hi` 请求，可能消耗少量额度。可重试的失败按重置后第 1、5、30 分钟排期。成功或发送结果不确定时停止重发。电脑需保持唤醒且应用在运行，超过 30 分钟可能错过该周期。“立即测试”需确认且只发送一次。
 
 ## 截图
 
@@ -73,7 +72,7 @@
 
 ![重置卡到期提醒、重复间隔与静默时段](docs/images/notifications-zh.png)
 
-[账号管理](docs/images/accounts-credits-zh.png) · [网络重试](docs/images/retry-zh.png) · [用量趋势](docs/images/trends-zh.png) · [自动接续](docs/images/auto-continue-zh.png) · [全部中英文截图及生成方法](docs/screenshots.md)
+[账号管理](docs/images/accounts-credits-zh.png) · [网络重试](docs/images/retry-zh.png) · [用量趋势](docs/images/trends-zh.png) · [全部中英文截图及生成方法](docs/screenshots.md)
 
 截图使用演示数据，图中的开关展示示例配置。
 

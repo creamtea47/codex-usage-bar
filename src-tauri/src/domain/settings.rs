@@ -151,9 +151,6 @@ pub struct Settings {
     /// 默认开启；自动任务只检查公开签名清单，绝不自动下载、安装或重启。
     #[serde(default = "default_auto_check_updates")]
     pub auto_check_updates: bool,
-    /// 真实发送最小请求的副作用开关，必须通过专属 IPC 修改，默认关闭。
-    #[serde(default)]
-    pub quota_auto_continue_enabled: bool,
 }
 
 fn default_lightweight_minutes() -> u32 {
@@ -187,7 +184,6 @@ impl Default for Settings {
             notifications: NotificationSettings::default(),
             history_enabled: true,
             auto_check_updates: true,
-            quota_auto_continue_enabled: false,
         }
     }
 }

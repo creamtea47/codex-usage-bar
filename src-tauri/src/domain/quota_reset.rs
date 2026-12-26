@@ -1,11 +1,14 @@
+mod weekly;
+pub(crate) use weekly::WeeklyResetState;
+
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-/// 已确认重置事件在本机保持锁定的时长，避免相邻刷新重复广播或重复发送。
+/// 已确认重置事件在本机保持锁定的时长，避免相邻刷新重复提醒。
 pub const RESET_EVENT_LOCK_SECONDS: i64 = 30 * 60;
 
-/// 对外稳定的重置触发原因。枚举值同时供 IPC、通知和审计文件复用。
+/// 重置提醒与审计文件共用的触发原因。
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum QuotaResetReason {
@@ -29,7 +32,7 @@ pub enum NotificationDisposition {
     SuppressedQuiet,
 }
 
-/// 跨自动接续、系统通知和趋势分段共享的已确认重置事件。
+/// 系统通知和趋势分段共享的已确认重置事件。
 ///
 /// 事件只包含脱敏窗口指纹，不持久化上游窗口 ID、账号或认证信息。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -51,7 +54,7 @@ pub struct QuotaResetEvent {
 }
 
 impl QuotaResetEvent {
-    /// 30 分钟锁只负责事件去重；周期是否已满足仍由自动接续状态机决定。
+    /// 去重锁不影响待处理通知的有效期。
     pub fn is_locked_at(&self, now: DateTime<Utc>) -> bool {
         now <= self.lock_expires_at
     }

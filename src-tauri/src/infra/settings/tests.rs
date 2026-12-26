@@ -120,7 +120,6 @@ fn reads_legacy_window_placement_without_settings_window_field() {
     assert!(settings.preferences.history_enabled);
     assert!(!settings.preferences.silent_startup);
     assert!(settings.preferences.minimize_to_tray_on_close);
-    assert!(!settings.preferences.quota_auto_continue_enabled);
 }
 
 #[test]
@@ -160,13 +159,11 @@ fn settings_replace_atomically_without_leaving_a_temporary_file() {
     save_settings(&path, &stored).unwrap();
     stored.preferences.silent_startup = true;
     stored.preferences.minimize_to_tray_on_close = false;
-    stored.preferences.quota_auto_continue_enabled = true;
     save_settings(&path, &stored).unwrap();
 
     let loaded = load_settings(&path);
     assert!(loaded.preferences.silent_startup);
     assert!(!loaded.preferences.minimize_to_tray_on_close);
-    assert!(loaded.preferences.quota_auto_continue_enabled);
     assert!(!path.with_extension("json.tmp").exists());
     fs::remove_file(path).unwrap();
 }

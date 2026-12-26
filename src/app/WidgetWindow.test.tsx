@@ -38,7 +38,6 @@ vi.mock('@/features/accounts/accountStore', () => ({ useAccounts: bridgeMocks.us
 vi.mock('@/features/usage/usageApi', () => ({ usageApi: bridgeMocks }));
 vi.mock('@/features/settings/settingsApi', () => ({ settingsApi: bridgeMocks }));
 vi.mock('@/features/history/historyApi', () => ({ historyApi: bridgeMocks }));
-vi.mock('@/features/continuation/continuationApi', () => ({ continuationApi: bridgeMocks }));
 vi.mock('@/features/updates/updateApi', () => ({ updateApi: bridgeMocks }));
 vi.mock('@/features/notifications/notificationApi', () => ({ notificationApi: bridgeMocks }));
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => windowMocks }));

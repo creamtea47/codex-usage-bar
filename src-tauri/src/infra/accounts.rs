@@ -293,15 +293,6 @@ impl AccountStore {
         if config.label.trim().is_empty() || config.label.chars().count() > 120 {
             return Err("labelInvalid".into());
         }
-        if config.model.as_deref().is_some_and(|m| {
-            m.is_empty()
-                || m.len() > 128
-                || !m
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || b"-._:/".contains(&c))
-        }) {
-            return Err("modelInvalid".into());
-        }
         let mut next = locked(&self.registry).clone();
         let item = next
             .accounts
@@ -311,10 +302,9 @@ impl AccountStore {
         *item = config.clone();
         self.commit(next)?;
         log::info!(
-            "Account settings saved: account={}, monitoring={}, continuation={}",
+            "Account settings saved: account={}, monitoring={}",
             &config.id[..8],
-            config.enabled,
-            config.auto_continue
+            config.enabled
         );
         Ok(())
     }
@@ -358,8 +348,6 @@ impl AccountStore {
                 id: id.clone(),
                 label: display_label(doc, &id),
                 enabled: true,
-                auto_continue: false,
-                model: None,
             });
         }
         if next.selected_id.is_none() {
@@ -585,8 +573,6 @@ impl ManagedAccount {
             id: c.id,
             label: c.label,
             enabled: c.enabled,
-            auto_continue: c.auto_continue,
-            model: c.model,
             bound_to_codex: bound,
             auth_status,
             expires_at: doc.as_ref().and_then(expires_at),
@@ -783,27 +769,6 @@ fn ensure_codex_stopped() -> Result<(), String> {
     {
         Err("switchUnsupported".into())
     }
-}
-
-#[cfg(test)]
-pub(crate) fn account_for_protocol_test(endpoint: String, model: String) -> Arc<ManagedAccount> {
-    let directory =
-        std::env::temp_dir().join(format!("codex-account-check-{}", rand::random::<u64>()));
-    fs::create_dir_all(&directory).unwrap();
-    let store = Arc::new(AccountStore {
-        directory,
-        registry: Arc::new(Mutex::new(Registry::default())),
-        operation: Arc::new(AsyncMutex::new(())),
-    });
-    let source = store.directory.join("source.json");
-    save_doc(&source,&serde_json::json!({"tokens":{"account_id":"test-account-id","access_token":"test-access-token","refresh_token":"fake-refresh"},"expires_at":Utc::now().timestamp()+7200})).unwrap();
-    let id = store.import_with_binding(&source, None).unwrap();
-    let mut config = store.config(&id).unwrap();
-    config.model = Some(model);
-    store.update(config).unwrap();
-    let mut account = ManagedAccount::new(id, store);
-    Arc::get_mut(&mut account).unwrap().token_endpoint = Some(endpoint);
-    account
 }
 
 #[cfg(test)]

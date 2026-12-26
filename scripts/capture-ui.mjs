@@ -78,18 +78,19 @@ try {
     await page.setViewportSize({ width: 850, height: 600 });
     await page.goto(origin + '/?window=settings&lang=' + lang);
     const nav = page.locator('nav [role="button"]');
-    await nav.nth(7).waitFor();
-    const content = page.locator('main > section').last();
-    for (const [idx, name] of [
+    const sections = [
       'accounts-credits',
       'display',
       'refresh',
       'notifications',
       'trends',
-      'auto-continue',
       'startup',
       'about',
-    ].entries()) {
+    ];
+    await nav.nth(sections.length - 1).waitFor();
+    assert.equal(await nav.count(), sections.length);
+    const content = page.locator('main > section').last();
+    for (const [idx, name] of sections.entries()) {
       const width = name === 'trends' ? 1020 : 850;
       await page.setViewportSize({ width, height: 560 });
       await nav.nth(idx).click();

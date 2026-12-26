@@ -28,5 +28,4 @@ export const defaultSettings: Settings = {
   },
   historyEnabled: true,
   autoCheckUpdates: true,
-  quotaAutoContinueEnabled: false,
 };

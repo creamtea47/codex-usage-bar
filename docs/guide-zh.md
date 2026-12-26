@@ -56,15 +56,9 @@
 
 每次成功读取用量后，若百分比发生变化或距上次采样已满 5 分钟，就记录一个样本。最近 24 小时保留全部采样，1–7 天按 15 分钟分组，7–32 天按小时分组，更早的数据按 UTC 自然日分组。每组保留末次观测，同时保留周期首尾及首次观测到零的时间。历史不按年龄淘汰，也不上传云端。暂停采集保留已有数据，确认**清除历史**只会删除当前账号的历史。
 
+周额度重置提醒和趋势分段使用同一次用量查询的结果。监测期间不会向模型发送消息。
+
 耗尽预测依据当前周期最近 6 小时内的观测计算，样本足够后才估算速度。预测时间按 15 分钟取整，最多推算到重置时刻。主卡显示摘要，趋势页提供详细数据。
-
-## 额度自动接续
-
-此功能按账号设置，**默认关闭**。启用后会在周额度重置点向 Codex Responses 发送真实的 `hi` 请求，参数为 `stream=true` 和 `store=false`，可能消耗少量额度。可自动选择模型、从列表选择或手动填写模型 ID。
-
-请保持应用运行、账号监测开启且电脑处于唤醒状态。若失败原因允许重试，可在重置后的第 1、5、30 分钟各尝试一次。恢复运行时仅执行最近已到期的一次，超过 30 分钟则标记本周期已错过。请求是否送达无法确定时停止自动重试。**立即测试**需要再次确认，发送一次真实请求，不重试。
-
-只有收到完成事件才记为成功。最近一次自动接续与手动测试的结果分开保存，包括模型、状态、耗时、脱敏错误及各自最多 8,192 个字符的回复。关闭功能会保留结果，运行日志不记录回复正文。
 
 ## 更新与排查
 
@@ -77,7 +71,7 @@
 | 配置目录 | `%APPDATA%\com.creamtea47.codexusagebar` | `~/Library/Application Support/com.creamtea47.codexusagebar` |
 | 运行日志 | `%LOCALAPPDATA%\com.creamtea47.codexusagebar\logs\codex-usage-bar.log` | `~/Library/Logs/com.creamtea47.codexusagebar/codex-usage-bar.log` |
 
-- `settings.json` 保存偏好和窗口位置及大小，`accounts/accounts.json` 保存账号注册表。各账号的 `accounts/<local-account-key>/` 目录存放敏感凭证 `auth.json`、接续结果 `quota-auto-continue.json`、到账基线及到期提醒记录 `reset-credit-notification.json`。
+- `settings.json` 保存偏好和窗口位置及大小，`accounts/accounts.json` 保存账号注册表。各账号的 `accounts/<local-account-key>/` 目录存放敏感凭证 `auth.json`、周额度重置基线和通知状态 `quota-reset.json`、到账基线及到期提醒记录 `reset-credit-notification.json`。
 - `usage-history.json` 按匿名化账号标识分区。首次从格式 v1 迁移时备份为 `usage-history.v1.backup.json`。替换失败保留原文件。遇到未知格式版本或无法读取的文件时停止写入。损坏文件成功移至 `usage-history.corrupt-<random>.json` 后才能重建。
 - 凭证和上游响应由 Rust 处理。只有设置窗口接收完整账号资料及路径。日志保留 14 天。请勿将凭证、个人资料或未经检查的日志放入问题反馈、截图或提交记录。
 

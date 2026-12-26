@@ -7,10 +7,6 @@ pub struct AccountConfig {
     pub id: String,
     pub label: String,
     pub enabled: bool,
-    #[serde(default)]
-    pub auto_continue: bool,
-    #[serde(default)]
-    pub model: Option<String>,
 }
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -18,8 +14,6 @@ pub struct AccountView {
     pub id: String,
     pub label: String,
     pub enabled: bool,
-    pub auto_continue: bool,
-    pub model: Option<String>,
     pub bound_to_codex: bool,
     pub auth_status: String,
     pub expires_at: Option<DateTime<Utc>>,

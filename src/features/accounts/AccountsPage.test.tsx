@@ -41,8 +41,6 @@ const account: Account = {
   id: 'local-key',
   label: 'My work account',
   enabled: true,
-  autoContinue: false,
-  model: null,
   boundToCodex: true,
   authStatus: 'ready',
   expiresAt: '2030-01-02T00:00:00Z',

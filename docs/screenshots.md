@@ -14,7 +14,6 @@
 | Data and refresh / 数据与刷新 | [PNG](images/refresh-en.png) | [PNG](images/refresh-zh.png) |
 | Notifications and recurrence / 通知与重复间隔 | [PNG](images/notifications-en.png) | [PNG](images/notifications-zh.png) |
 | Trends and usage cycles / 趋势与用量周期 | [PNG](images/trends-en.png) | [PNG](images/trends-zh.png) |
-| Auto-continuation / 额度自动接续 | [PNG](images/auto-continue-en.png) | [PNG](images/auto-continue-zh.png) |
 | Startup / 启动 | [PNG](images/startup-en.png) | [PNG](images/startup-zh.png) |
 | About and updates / 关于与更新 | [PNG](images/about-en.png) | [PNG](images/about-zh.png) |
 
@@ -28,7 +27,7 @@ pnpm screenshots
 ```
 
 - [截图脚本](../scripts/capture-ui.mjs)在本地运行 Vite 和无头 Chrome，使用项目的实际 React 组件。[演示数据](../scripts/screenshots/fixture.mjs)替代桌面接口，页面只允许访问本地服务。演示时间固定为上海时间 2026/12/13 14:00。账号、额度、开关及排期均为示例。
-- 命令更新 24 张中英文挂件和设置截图。另用 `node scripts/capture-ui.mjs` 可预览到 `artifacts/screenshots/`。挂件宽 340 或 460 像素，设置页按内容扩高。另检查高度 260 的双额度挂件和 620 × 420 的设置窗口。
+- 命令更新 22 张中英文挂件和设置截图。另用 `node scripts/capture-ui.mjs` 可预览到 `artifacts/screenshots/`。挂件宽 340 或 460 像素，设置页按内容扩高。另检查高度 260 的双额度挂件和 620 × 420 的设置窗口。
 - 两张托盘截图单独制作。使用同一组演示数据、Rust 摘要格式和菜单文案，在 macOS 原生 AppKit 菜单中展示，仅截取该菜单窗口。不可点击的摘要行由系统淡化。
 - 截图不读取真实凭据、不发送系统通知或模型请求。原生安装、权限与通知投递需单独验证。
 
@@ -36,6 +35,6 @@ pnpm screenshots
 
 Run the commands above with Google Chrome installed. The [capture script](../scripts/capture-ui.mjs) runs the production React components in headless Chrome on a local Vite server. A [fixture](../scripts/screenshots/fixture.mjs) replaces the desktop APIs. The page can only reach the local server. The clock is fixed at 14:00 in Shanghai on December 13, 2026. The account, balances, switches and schedules are examples.
 
-The command refreshes 24 English and Chinese widget and settings images. Run `node scripts/capture-ui.mjs` to preview them under `artifacts/screenshots/`. The widget is 340 or 460 pixels wide. Settings expand vertically to fit the active page. Additional checks cover both quota windows at 260 pixels high and settings at 620 × 420.
+The command refreshes 22 English and Chinese widget and settings images. Run `node scripts/capture-ui.mjs` to preview them under `artifacts/screenshots/`. The widget is 340 or 460 pixels wide. Settings expand vertically to fit the active page. Additional checks cover both quota windows at 260 pixels high and settings at 620 × 420.
 
 The two tray images were captured separately using the same sample data, Rust summary formatter and menu labels in an isolated native macOS AppKit menu. Only the menu window was captured. macOS dims its informational rows. No real credentials, system alerts or model requests were used. Native installation, permissions and notification delivery require separate checks.

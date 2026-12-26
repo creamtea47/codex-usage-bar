@@ -1,5 +1,5 @@
 import { invoke, listen } from '@/platform/ipc';
-import type { AccountConfig, AccountsResponse, ModelOption } from '@/contracts/accounts';
+import type { AccountConfig, AccountsResponse } from '@/contracts/accounts';
 
 export const accountsApi = {
   list: () => invoke<AccountsResponse>('get_accounts'),
@@ -10,10 +10,9 @@ export const accountsApi = {
   loginPending: () => invoke<boolean>('account_login_pending'),
   onLoginFinished: (handler: () => void) => listen('account-login-finished', handler),
   import: () => invoke<{ imported: number; errors: string[] }>('import_accounts'),
-  update: ({ id, label, enabled, autoContinue, model }: AccountConfig) =>
-    invoke('update_account', { config: { id, label, enabled, autoContinue, model } }),
+  update: ({ id, label, enabled }: AccountConfig) =>
+    invoke('update_account', { config: { id, label, enabled } }),
   remove: (accountId: string) => invoke('remove_account', { accountId }),
   apply: (accountId: string) => invoke('apply_codex_account', { accountId }),
   restore: () => invoke('restore_codex_account'),
-  models: (accountId: string) => invoke<ModelOption[]>('get_account_models', { accountId }),
 };

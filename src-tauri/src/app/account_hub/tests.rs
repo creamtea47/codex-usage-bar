@@ -9,14 +9,11 @@ pub(crate) async fn main_window_account_response_excludes_profile_and_login_path
         rand::random::<u64>()
     ));
     fs::create_dir_all(&root).unwrap();
-    let state = Arc::new(
-        AppState::new(
-            UsageClient::new().unwrap(),
-            StoredSettings::default(),
-            root.join("settings.json"),
-        )
-        .unwrap(),
-    );
+    let state = Arc::new(AppState::new(
+        UsageClient::new().unwrap(),
+        StoredSettings::default(),
+        root.join("settings.json"),
+    ));
     let store = AccountStore::open(root.join("accounts")).unwrap();
     let source = root.join("source.json");
     accounts::atomic_write(
@@ -60,7 +57,8 @@ pub(crate) async fn main_window_account_response_excludes_profile_and_login_path
 }
 
 #[tokio::test]
-async fn account_runtimes_share_preferences_and_history_but_isolate_refresh_and_delivery_state() {
+async fn account_runtimes_share_preferences_and_history_but_isolate_refresh_and_notification_state()
+{
     use crate::domain::usage::DashboardStatus;
     use std::sync::atomic::Ordering;
 
@@ -70,8 +68,7 @@ async fn account_runtimes_share_preferences_and_history_but_isolate_refresh_and_
         UsageClient::new().unwrap(),
         StoredSettings::default(),
         root.join("settings.json"),
-    )
-    .unwrap();
+    );
     let hub = AccountHub {
         store,
         root: Arc::new(state),
@@ -106,8 +103,8 @@ async fn account_runtimes_share_preferences_and_history_but_isolate_refresh_and_
     assert_eq!(second.consecutive_failures(), 0);
     let _first_refresh = first.refresh_guard.lock().await;
     assert!(second.refresh_guard.try_lock().is_ok());
-    let _first_send = first.quota_auto_continue.execution_guard().unwrap();
-    assert!(second.quota_auto_continue.execution_guard().is_ok());
+    let _first_notifications = first.notification_evaluation();
+    assert!(second.notification_evaluation_guard.try_lock().is_ok());
     assert_eq!(fs::read(decoy).unwrap(), b"legacy child file");
     fs::remove_dir_all(root).unwrap();
 }
@@ -115,7 +112,6 @@ async fn account_runtimes_share_preferences_and_history_but_isolate_refresh_and_
 #[tokio::test]
 async fn legacy_files_survive_open_observation_save_and_reopen() {
     use crate::domain::history::{AccountIdentity, HistoryWindowInput};
-    use crate::infra::continuation_store::load_runtime_state;
     use crate::infra::{history_store, settings};
 
     let root = std::env::temp_dir().join(format!("codex-upgrade-{}", rand::random::<u64>()));
@@ -127,18 +123,18 @@ async fn legacy_files_survive_open_observation_save_and_reopen() {
             accounts::ImportSource::BrowserLogin,
         )
         .unwrap();
-    // Legacy registry omitted per-account continuation flags and Codex binding fields.
+    // Legacy registry included obsolete per-account preferences.
     fs::write(
         directory.join("accounts.json"),
         serde_json::to_vec(&serde_json::json!({
-            "selectedId": id, "accounts": [{"id":id,"label":"Fixture","enabled":true}]
+            "selectedId": id, "accounts": [{"id":id,"label":"Fixture","enabled":true,"autoContinue":true,"model":"legacy-model"}]
         }))
         .unwrap(),
     )
     .unwrap();
     drop(store);
     let settings_path = root.join("settings.json");
-    let preferences = serde_json::json!({"preferences": {"theme":"dark","alwaysOnTop":true,"lockPosition":false,"refreshIntervalSeconds":180,
+    let preferences = serde_json::json!({"preferences": {"quotaAutoContinueEnabled":true,"theme":"dark","alwaysOnTop":true,"lockPosition":false,"refreshIntervalSeconds":180,
         "notifications":{"enabled":false,"lowQuotaEnabled":true,"lowQuotaThresholdPercent":10,"paceEnabled":false,"paceDeficitThresholdPercent":10,
         "resetEnabled":true,"resetCreditEnabled":false,"quietHoursEnabled":false,"quietHoursStart":"22:00","quietHoursEnd":"08:00"}}});
     fs::write(&settings_path, preferences.to_string()).unwrap();
@@ -150,31 +146,34 @@ async fn legacy_files_survive_open_observation_save_and_reopen() {
             .to_string(),
     )
     .unwrap();
-    let continuation_path = directory.join(&id).join("quota-auto-continue.json");
-    fs::create_dir_all(continuation_path.parent().unwrap()).unwrap();
-    fs::write(
-        &continuation_path,
-        serde_json::json!({"schemaVersion":1,"salt":salt,"lastSuccessAt":"2026-02-01T00:00:00Z"})
-            .to_string(),
-    )
-    .unwrap();
     let open = || {
         let state = AppState::new(
             UsageClient::new().unwrap(),
             settings::load_settings(&settings_path),
             settings_path.clone(),
-        )
-        .unwrap();
+        );
         AccountHub::new(Arc::new(state)).unwrap()
     };
     let hub = open();
     let account = hub.resolve(None).unwrap();
     assert_eq!(account.account.as_ref().unwrap().id, id);
+    let config = hub.store.config(&id).unwrap();
+    assert!(config.enabled);
+    hub.store.update(config).unwrap();
+    let registry = fs::read_to_string(directory.join("accounts.json")).unwrap();
+    let view = serde_json::to_string(&hub.response(false).await).unwrap();
+    for json in [registry, view] {
+        assert!(!json.contains("autoContinue"));
+        assert!(!json.contains("legacy-model"));
+    }
     let mut prefs = account.current_settings();
     assert!(!prefs.notifications.reset_credit_enabled);
     assert!(prefs.notifications.extra_credit_enabled && prefs.notifications.connection_enabled);
     prefs.lock_position = true;
     account.save_preferences(prefs).unwrap();
+    assert!(!fs::read_to_string(&settings_path)
+        .unwrap()
+        .contains("quotaAutoContinueEnabled"));
     let now = Utc::now();
     {
         let mut runtime = account.shared.usage_history.lock().await;
@@ -212,12 +211,5 @@ async fn legacy_files_survive_open_observation_save_and_reopen() {
         1
     );
     assert!(history_path.with_extension("v1.backup.json").is_file());
-    let (continuation, needs_migration) = load_runtime_state(&continuation_path);
-    assert!(!needs_migration);
-    assert!(continuation
-        .last_manual_result
-        .unwrap()
-        .success_at
-        .is_some());
     fs::remove_dir_all(root).unwrap();
 }

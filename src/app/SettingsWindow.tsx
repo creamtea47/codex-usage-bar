@@ -1,5 +1,4 @@
 import { useSettingsWindowData } from './useSettingsWindowData';
-import { useContinuationActions } from '@/features/continuation/useContinuationActions';
 import { notificationApi } from '@/features/notifications/notificationApi';
 import { historyApi } from '@/features/history/historyApi';
 import { settingsApi } from '@/features/settings/settingsApi';
@@ -10,7 +9,6 @@ import { AccountSelector } from '@/features/accounts/AccountSelector';
 import { useAccounts } from '@/features/accounts/accountStore';
 import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
-import LinkRoundedIcon from '@mui/icons-material/LinkRounded';
 import NotificationsOutlinedIcon from '@mui/icons-material/NotificationsOutlined';
 import DesktopWindowsOutlinedIcon from '@mui/icons-material/DesktopWindowsOutlined';
 import QueryStatsRoundedIcon from '@mui/icons-material/QueryStatsRounded';
@@ -38,7 +36,6 @@ import { useTranslation } from 'react-i18next';
 
 import { resolveSupportedLanguage } from '@/shared/i18n/i18n';
 import NotificationsPage from '@/features/notifications/NotificationsPage';
-import QuotaAutoContinuePage from '@/features/continuation/QuotaAutoContinuePage';
 import { createUsageTheme } from '@/shared/theme';
 import TrendsErrorBoundary from '@/features/history/TrendsErrorBoundary';
 
@@ -57,7 +54,6 @@ type SettingsSection =
   | 'data'
   | 'notifications'
   | 'trends'
-  | 'quota-auto-continue'
   | 'startup'
   | 'about';
 const drawerWidth = { xs: 158, sm: 158, md: 184 };
@@ -69,7 +65,6 @@ const navigation: Array<{
     | 'settings.nav.data'
     | 'settings.nav.notifications'
     | 'settings.nav.trends'
-    | 'settings.nav.quotaAutoContinue'
     | 'settings.nav.startup'
     | 'settings.nav.about';
   icon: React.ReactElement;
@@ -83,11 +78,6 @@ const navigation: Array<{
     icon: <NotificationsOutlinedIcon fontSize="small" />,
   },
   { id: 'trends', labelKey: 'settings.nav.trends', icon: <QueryStatsRoundedIcon fontSize="small" /> },
-  {
-    id: 'quota-auto-continue',
-    labelKey: 'settings.nav.quotaAutoContinue',
-    icon: <LinkRoundedIcon fontSize="small" />,
-  },
   { id: 'startup', labelKey: 'settings.nav.startup', icon: <PowerSettingsNewRoundedIcon fontSize="small" /> },
   { id: 'about', labelKey: 'settings.nav.about', icon: <InfoOutlinedIcon fontSize="small" /> },
 ];
@@ -124,7 +114,6 @@ export default function SettingsWindow() {
     settings,
     trendsOperationRevision,
     isSaving,
-    enqueueSettingsMutation,
     updateSettings,
     updateLanguage,
     updateNotificationSettings,
@@ -135,15 +124,7 @@ export default function SettingsWindow() {
     autostart,
     autostartLoaded,
     setAutostart,
-    quotaAutoContinueStatus,
-    setQuotaAutoContinueStatus,
-  } = useSettingsWindowData(selectedId, setActiveSection, setFeedback);
-  const {
-    isChangingQuotaAutoContinue,
-    isTestingQuotaAutoContinue,
-    updateQuotaAutoContinue,
-    testQuotaAutoContinue,
-  } = useContinuationActions(selectedId, enqueueSettingsMutation, setQuotaAutoContinueStatus, setFeedback);
+  } = useSettingsWindowData(setActiveSection, setFeedback);
   const { updateInfo, isCheckingUpdate, setIsUpdateDialogOpen, checkUpdate } = updates;
   const activeTheme = useMemo(() => resolveTheme(settings.theme, prefersDark), [settings.theme, prefersDark]);
   const muiTheme = useMemo(() => createUsageTheme(activeTheme), [activeTheme]);
@@ -347,10 +328,10 @@ export default function SettingsWindow() {
               />
             )}
 
-            {!hasAccount && (activeSection === 'trends' || activeSection === 'quota-auto-continue') && (
+            {!hasAccount && activeSection === 'trends' && (
               <Stack spacing={2}>
                 <Box component="h1" sx={{ typography: 'h5', fontWeight: 800, m: 0 }}>
-                  {t(activeSection === 'trends' ? 'trends.title' : 'settings.quotaAutoContinue.title')}
+                  {t('trends.title')}
                 </Box>
                 <AccountLookupStatus openAccounts={() => setActiveSection('accounts')} />
               </Stack>
@@ -372,24 +353,6 @@ export default function SettingsWindow() {
                   />
                 </Suspense>
               </TrendsErrorBoundary>
-            )}
-
-            {activeSection === 'quota-auto-continue' && hasAccount && (
-              <QuotaAutoContinuePage
-                key={selectedId ?? 'legacy'}
-                enabled={settings.quotaAutoContinueEnabled}
-                status={
-                  quotaAutoContinueStatus?.accountId && quotaAutoContinueStatus.accountId !== selectedId
-                    ? null
-                    : quotaAutoContinueStatus
-                }
-                language={settings.language}
-                disabled={settingsControlsDisabled}
-                isChanging={isChangingQuotaAutoContinue}
-                isTesting={isTestingQuotaAutoContinue}
-                onSetEnabled={updateQuotaAutoContinue}
-                onTest={testQuotaAutoContinue}
-              />
             )}
 
             {activeSection === 'startup' && (

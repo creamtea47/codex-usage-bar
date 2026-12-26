@@ -17,8 +17,6 @@ export interface Settings {
   historyEnabled: boolean;
   /** 自动检查只读取公开 HTTPS 更新清单；不会自动下载、安装或重启。 */
   autoCheckUpdates: boolean;
-  /** 真实请求开关只能通过专属 IPC 修改，普通设置保存会保留当前值。 */
-  quotaAutoContinueEnabled: boolean;
 }
 
 export interface NotificationSettings {

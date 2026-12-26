@@ -1,5 +1,4 @@
 use crate::app::account_hub;
-use crate::app::continuation::QuotaAutoContinuePhase;
 use crate::app::notifications::map_notification_permission;
 use crate::app::state::resolved_language;
 use crate::app::state::AppState;
@@ -115,21 +114,6 @@ pub(crate) fn history_storage_status_name(status: HistoryStorageStatus) -> &'sta
     }
 }
 
-pub(crate) fn quota_auto_continue_phase_name(phase: QuotaAutoContinuePhase) -> &'static str {
-    match phase {
-        QuotaAutoContinuePhase::Disabled => "disabled",
-        QuotaAutoContinuePhase::WaitingForWeeklyWindow => "waitingForWeeklyWindow",
-        QuotaAutoContinuePhase::Scheduled => "scheduled",
-        QuotaAutoContinuePhase::Running => "running",
-        QuotaAutoContinuePhase::WaitingForRetry => "waitingForRetry",
-        QuotaAutoContinuePhase::Succeeded => "succeeded",
-        QuotaAutoContinuePhase::SentAwaitingConfirmation => "sentAwaitingConfirmation",
-        QuotaAutoContinuePhase::AuthenticationRequired => "authenticationRequired",
-        QuotaAutoContinuePhase::Missed => "missed",
-        QuotaAutoContinuePhase::Failed => "failed",
-    }
-}
-
 pub(crate) fn diagnostic_timestamp(value: Option<DateTime<Utc>>) -> String {
     value
         .map(|value| value.to_rfc3339())
@@ -157,15 +141,13 @@ pub(crate) struct DiagnosticsSummary<'a> {
     history_sample_count: u32,
     history_storage_status: HistoryStorageStatus,
     minimize_to_tray_on_close: bool,
-    quota_auto_continue_enabled: bool,
-    quota_auto_continue_phase: QuotaAutoContinuePhase,
 }
 
 /// 诊断输出只接受固定白名单摘要，类型中没有账号、Token、路径、URL、百分比、
 /// reset 时间、历史点或原始错误/日志，因此这些数据无法被意外格式化进报告。
 pub(crate) fn build_diagnostics(summary: DiagnosticsSummary<'_>) -> String {
     let mut report = String::with_capacity(768);
-    let _ = writeln!(report, "CodexUsageBar diagnostics schema: 2");
+    let _ = writeln!(report, "CodexUsageBar diagnostics schema: 3");
     let _ = writeln!(report, "appVersion: {}", summary.app_version);
     let _ = writeln!(report, "platform: {}", summary.platform);
     let _ = writeln!(report, "architecture: {}", summary.architecture);
@@ -238,16 +220,6 @@ pub(crate) fn build_diagnostics(summary: DiagnosticsSummary<'_>) -> String {
         "minimizeToTrayOnClose: {}",
         summary.minimize_to_tray_on_close
     );
-    let _ = writeln!(
-        report,
-        "quotaAutoContinueEnabled: {}",
-        summary.quota_auto_continue_enabled
-    );
-    let _ = writeln!(
-        report,
-        "quotaAutoContinuePhase: {}",
-        quota_auto_continue_phase_name(summary.quota_auto_continue_phase)
-    );
     report
 }
 
@@ -260,11 +232,10 @@ pub(crate) async fn get_diagnostics(
     require_window_label(&window, SETTINGS_WINDOW_LABEL)?;
     // 一次确定诊断账号，避免读取无刷新任务的根状态或其他账号最近写入的历史分区。
     let state = account_hub::resolve(&app, &state, None)?;
-    let mut settings = state.current_settings();
+    let settings = state.current_settings();
     let snapshot = if state.account.is_some() {
         state.current_snapshot().await
     } else {
-        settings.quota_auto_continue_enabled = false;
         crate::domain::usage::DashboardSnapshot::signed_out()
     };
     let update = state.shared.app_update.current_info().await;
@@ -281,9 +252,6 @@ pub(crate) async fn get_diagnostics(
     } else {
         "current"
     };
-    let quota_auto_continue = state
-        .quota_auto_continue
-        .status(settings.quota_auto_continue_enabled, Utc::now());
 
     Ok(build_diagnostics(DiagnosticsSummary {
         app_version: env!("CARGO_PKG_VERSION"),
@@ -306,8 +274,6 @@ pub(crate) async fn get_diagnostics(
         history_sample_count,
         history_storage_status,
         minimize_to_tray_on_close: settings.minimize_to_tray_on_close,
-        quota_auto_continue_enabled: settings.quota_auto_continue_enabled,
-        quota_auto_continue_phase: quota_auto_continue.phase,
     }))
 }
 

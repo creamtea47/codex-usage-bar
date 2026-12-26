@@ -3,52 +3,13 @@ use crate::domain::usage::DashboardStatus;
 
 #[tokio::test]
 async fn reset_credit_request_is_read_only_account_scoped_and_handles_failures() {
-    use std::io::{Read, Write};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let endpoint = format!(
-        "http://{}/backend-api/wham/rate-limit-reset-credits",
-        listener.local_addr().unwrap()
-    );
-    let server = std::thread::spawn(move || {
-        for (status, body) in [
-            (
-                "200 OK",
-                r#"{"credits":[{"id":"private","status":"available","reset_type":"codex_rate_limits","expires_at":"2026-10-22T20:30:58Z"}]}"#,
-            ),
-            ("401 Unauthorized", "private server error"),
-            ("200 OK", "invalid json"),
-        ] {
-            let (mut stream, _) = listener.accept().unwrap();
-            stream
-                .set_read_timeout(Some(StdDuration::from_secs(5)))
-                .unwrap();
-            let mut request = Vec::new();
-            while !request.ends_with(b"\r\n\r\n") {
-                let mut byte = [0];
-                stream.read_exact(&mut byte).unwrap();
-                request.push(byte[0]);
-            }
-            let request = String::from_utf8(request).unwrap().to_lowercase();
-            assert!(request.starts_with("get /backend-api/wham/rate-limit-reset-credits "));
-            assert!(request.contains("authorization: bearer test-token\r\n"));
-            assert!(request.contains("chatgpt-account-id: test-account\r\n"));
-            write!(
-                stream,
-                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            )
-            .unwrap();
-        }
-    });
-    let client = UsageClient {
-        client: HttpClient::fixed(
-            Client::builder()
-                .no_proxy()
-                .timeout(StdDuration::from_secs(5))
-                .build()
-                .unwrap(),
-        ),
-    };
+    let (base, requests, server) = crate::test_support::http::mock_http_server(vec![
+        ("200 OK", r#"{"credits":[{"id":"private","status":"available","reset_type":"codex_rate_limits","expires_at":"2026-10-22T20:30:58Z"}]}"#.into()),
+        ("401 Unauthorized", "private server error".into()),
+        ("200 OK", "invalid json".into()),
+    ]);
+    let endpoint = format!("{base}/backend-api/wham/rate-limit-reset-credits");
+    let client = UsageClient::for_test_server(&base);
     let credentials = crate::infra::auth::AuthCredentials {
         access_token: "test-token".into(),
         account_id: Some("test-account".into()),
@@ -72,6 +33,12 @@ async fn reset_credit_request_is_read_only_account_scoped_and_handles_failures()
         Err(UsageError::InvalidPayload)
     ));
     server.join().unwrap();
+    for request in requests {
+        let request = request.to_lowercase();
+        assert!(request.starts_with("get /backend-api/wham/rate-limit-reset-credits "));
+        assert!(request.contains("authorization: bearer test-token\r\n"));
+        assert!(request.contains("chatgpt-account-id: test-account\r\n"));
+    }
 }
 
 #[test]

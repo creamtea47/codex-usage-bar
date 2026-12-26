@@ -56,15 +56,9 @@ Select two points in either order to measure duration and consumption. Use the a
 
 Only successful reads are sampled, when the percentage changes or at least five minutes have passed. The newest 24 hours retain all collected samples. From 1–7 days the app groups samples into 15-minute intervals, from 7–32 days into hours and thereafter into UTC days. It keeps the last observation per interval, both endpoints of each cycle and the time of the first observed zero. History has no age cutoff or cloud sync. Pausing collection keeps existing data. Confirming **Clear history** deletes only the selected account’s history.
 
+Weekly reset alerts and trend charts use the same usage readings. Monitoring never sends a prompt to a model.
+
 The exhaustion forecast uses up to six hours of evidence from the current cycle. It needs enough observations to estimate a rate. A predicted exhaustion time is rounded to 15 minutes and stops at reset. The widget summarizes the forecast and Trends shows the details.
-
-## Quota Auto-Continuation
-
-This per-account option is **off by default**. Automatic attempts at the weekly reset and confirmed **Test now** actions send a real `hi` request to Codex Responses (`stream=true`, `store=false`) and may consume quota. Choose automatic model selection, a listed model or an explicit model ID.
-
-Keep the app running, the account monitored and the computer awake for automatic attempts. The app schedules around the weekly reset. Retryable failures have slots at +1, +5 and +30 minutes from the reset. On resume only the latest due slot runs. After 30 minutes the cycle is missed. Uncertain delivery stops automatic retries. A confirmed manual test runs once.
-
-Only a completed response counts as success. The latest automatic and manual results are kept separately with model, status, duration, sanitized errors and up to 8,192 characters of reply text each. Disabling the feature keeps the results. Reply text stays out of logs.
 
 ## Updates and troubleshooting
 
@@ -77,7 +71,7 @@ If usage fails, check the account status and try **Refresh**. Native requests fo
 | Configuration | `%APPDATA%\com.creamtea47.codexusagebar` | `~/Library/Application Support/com.creamtea47.codexusagebar` |
 | Runtime log | `%LOCALAPPDATA%\com.creamtea47.codexusagebar\logs\codex-usage-bar.log` | `~/Library/Logs/com.creamtea47.codexusagebar/codex-usage-bar.log` |
 
-- `settings.json` stores preferences and window geometry. `accounts/accounts.json` stores the registry. Each `accounts/<local-account-key>/` holds sensitive `auth.json` credentials, `quota-auto-continue.json` results and `reset-credit-notification.json` credit baselines and expiry alert records.
+- `settings.json` stores preferences and window geometry. `accounts/accounts.json` stores the registry. Each `accounts/<local-account-key>/` directory holds sensitive credentials in `auth.json`, weekly reset and notification state in `quota-reset.json`, and credit baselines and expiry reminders in `reset-credit-notification.json`.
 - `usage-history.json` stores pseudonymous account partitions. The first schema v1 migration makes `usage-history.v1.backup.json`. Failed file replacement preserves the original. Unknown schemas and unreadable files block writes. A corrupt file must be moved to `usage-history.corrupt-<random>.json` before rebuilding.
 - Rust handles credentials and upstream responses. Only Settings receives full account details and paths. Logs are retained for 14 days. Keep credentials, account details and unreviewed logs out of issues, screenshots and commits.
 

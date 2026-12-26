@@ -1,5 +1,4 @@
 use crate::app::account_hub::AccountHub;
-use crate::app::notifications::quota_window_index;
 use crate::app::state::AppState;
 use crate::app::state::HistoryRefreshEffect;
 use crate::domain::history::AccountIdentity;
@@ -44,6 +43,7 @@ impl AppState {
         &self,
         snapshot: &mut DashboardSnapshot,
         account_identity: &UsageAccountIdentity,
+        generation: Option<HistoryGenerationInput>,
     ) -> HistoryRefreshEffect {
         let sampled_at = snapshot.refreshed_at.unwrap_or_else(Utc::now);
         let inputs = snapshot
@@ -55,20 +55,6 @@ impl AppState {
                 cycle_reset_at: window.reset_at,
                 remaining_percent: window.remaining_percent,
             })
-            .collect::<Vec<_>>();
-        let generations = self
-            .quota_auto_continue
-            .current_generation()
-            .and_then(|generation| {
-                quota_window_index(snapshot, generation.window_seconds).map(|window_index| {
-                    HistoryGenerationInput {
-                        window_id: snapshot.quota_windows[window_index].id.clone(),
-                        window_seconds: generation.window_seconds,
-                        generation_id: generation.generation_id,
-                    }
-                })
-            })
-            .into_iter()
             .collect::<Vec<_>>();
         let identity = match account_identity {
             UsageAccountIdentity::AccountId(value) => AccountIdentity::AccountId(value),
@@ -87,7 +73,7 @@ impl AppState {
             identity,
             sampled_at,
             &inputs,
-            &generations,
+            generation.as_slice(),
         ) {
             Ok(mutation) => mutation,
             Err(_) => {

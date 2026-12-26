@@ -21,15 +21,13 @@ async fn expiry_checks_respect_quiet_hours_generations_and_monitoring_without_a_
         usage::UsageClient::new().unwrap(),
         StoredSettings::default(),
         dir.join("settings.json"),
-    )
-    .unwrap();
+    );
     let state = AppState::for_account(
         root.usage_client.clone(),
         root.shared.clone(),
         &store.account_directory(&id),
         Some(ManagedAccount::new(id.clone(), store.clone())),
-    )
-    .unwrap();
+    );
     state.reset_credit_notifications.observe(
         &UsageAccountIdentity::AccountId("fixture".into()),
         Some(ResetCreditAvailability {

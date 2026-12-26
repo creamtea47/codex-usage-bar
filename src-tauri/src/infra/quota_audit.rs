@@ -12,7 +12,7 @@ pub const AUDIT_FILE_PREFIX: &str = "quota-audit-";
 pub const AUDIT_FILE_SUFFIX: &str = ".jsonl";
 pub const AUDIT_RETENTION_DAYS: i64 = 14;
 
-/// 审计动作与验收链名称保持一致，禁止写入网络响应正文或认证信息。
+/// 重置与提醒的审计动作，不记录账号或认证信息。
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum QuotaAuditAction {
@@ -22,13 +22,6 @@ pub enum QuotaAuditAction {
     NotificationQueued,
     NotificationFailed,
     NotificationSuppressed,
-    Slot0Claimed,
-    RetrySlotClaimed,
-    #[serde(rename = "response.completed")]
-    ResponseCompleted,
-    AutomaticFailed,
-    ManualSatisfied,
-    CycleMissed,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -52,8 +45,6 @@ pub struct QuotaAuditRecord {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trigger_reason: Option<QuotaResetReason>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub slot_index: Option<u8>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub error_code: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub old_remaining_percent: Option<u8>,
@@ -74,7 +65,6 @@ impl QuotaAuditRecord {
             event_id: None,
             generation_id: None,
             trigger_reason: None,
-            slot_index: None,
             error_code: None,
             old_remaining_percent: None,
             new_remaining_percent: None,
@@ -103,7 +93,7 @@ impl QuotaAuditRecord {
     }
 }
 
-/// 按 UTC 日滚动的 JSONL 写入器。审计失败不得阻断额度排期。
+/// 按 UTC 日滚动的 JSONL 写入器。审计失败不得阻断提醒。
 #[derive(Debug, Clone)]
 pub struct QuotaAuditLog {
     directory: PathBuf,
@@ -128,8 +118,7 @@ impl QuotaAuditLog {
     }
 
     pub fn append(&self, record: &QuotaAuditRecord) -> io::Result<()> {
-        // 通知线程与自动接续线程可能同时落同一日文件；独立 I/O 锁避免 JSON 与换行交错，
-        // 且调用方在进入这里前已释放 scheduler state 锁。
+        // 并发记录重置和通知时，避免 JSON 与换行交错。
         let _guard = self
             .io_guard
             .lock()
@@ -314,17 +303,5 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(records.len(), 80);
         let _ = fs::remove_dir_all(directory);
-    }
-
-    #[test]
-    fn response_completed_action_matches_sse_acceptance_literal() {
-        assert_eq!(
-            serde_json::to_value(QuotaAuditAction::ResponseCompleted).unwrap(),
-            "response.completed"
-        );
-        assert_eq!(
-            serde_json::to_value(QuotaAuditAction::NotificationClaimed).unwrap(),
-            "notificationClaimed"
-        );
     }
 }

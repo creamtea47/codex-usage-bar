@@ -195,7 +195,7 @@ impl NotificationTracker {
     /// 消费统一识别器已经确认的重置事件，并与低额度/进度提醒合并成一个批次。
     ///
     /// 识别器负责判断 `reset_at` 提前推进、98/99→100 与 generation；本模块只负责
-    /// 通知策略和 at-most-once 消费，避免通知与自动接续各自推断出不同的周期。
+    /// 通知策略和事件去重，使通知与趋势使用相同的周期边界。
     pub fn evaluate_with_confirmed_resets<F>(
         &mut self,
         snapshot: &NotificationSnapshot<'_>,
@@ -303,7 +303,7 @@ impl NotificationTracker {
                 .expect("current windows were synchronized before evaluation");
             let reasons = reasons_by_window.entry(window_index).or_default();
 
-            // 5 小时窗口没有周额度接续事件。只在越过旧截止且服务端已给出新周期后
+            // 5 小时窗口独立判断。只在越过旧截止且服务端已给出新周期后
             // 重新启用低额提醒，不因额度短暂回升或提前返回下次时间重复发送。
             if window.window_seconds == 5 * 3600 {
                 if let Some(next) = window.reset_at_unix_seconds {

@@ -1,29 +1,11 @@
-use crate::app::account_hub;
 use crate::app::account_hub::AccountHub;
-use crate::app::state::AppState;
 use crate::domain::usage::DashboardSnapshot;
 use crate::infra::desktop::MAIN_WINDOW_LABEL;
 use crate::infra::desktop::SETTINGS_WINDOW_LABEL;
-use chrono::Utc;
 use std::sync::Arc;
 use tauri::AppHandle;
 use tauri::Emitter;
 use tauri::Manager;
-
-pub(crate) fn emit_quota_auto_continue_status(app: &AppHandle, state: &AppState) {
-    let enabled = state.current_settings().quota_auto_continue_enabled;
-    let mut status = state.quota_auto_continue.status(enabled, Utc::now());
-    status.account_id = state.account.as_ref().map(|a| a.id.clone());
-    if !account_hub::is_selected(app, state) {
-        return;
-    }
-    if app
-        .emit_to(SETTINGS_WINDOW_LABEL, "quota-auto-continue-updated", status)
-        .is_err()
-    {
-        log::warn!("无法向设置窗口广播额度自动接续状态。");
-    }
-}
 
 pub(crate) fn emit_usage_history_updated(app: &AppHandle, account_id: Option<String>) {
     if app

@@ -3,8 +3,6 @@ export interface AccountConfig {
   id: string;
   label: string;
   enabled: boolean;
-  autoContinue: boolean;
-  model: string | null;
 }
 export interface Account extends AccountConfig {
   boundToCodex: boolean;
@@ -47,8 +45,4 @@ export interface CodexLoginSource {
   email: string | null;
   checkedAt: string;
   bindingMatches: boolean | null;
-}
-export interface ModelOption {
-  id: string;
-  label: string;
 }

@@ -4,7 +4,7 @@
 
 **Track Codex quota from your desktop or tray and get a reminder before reset credits expire.**
 
-A compact widget for Windows and macOS with multiple accounts, usage trends and optional quota auto-continuation.
+A compact widget for Windows and macOS with multiple accounts, usage trends and quota alerts.
 
 [Download](https://github.com/creamtea47/codex-usage-bar/releases/latest) · [Features](#features) · [Screenshots](#screenshots) · [Detailed guide](docs/guide.md)
 
@@ -59,11 +59,10 @@ Enable system notifications in **Settings → Notifications** and grant OS permi
 
 Alerts depend on the running app, successful refreshes and OS permissions. Sleep, lost connectivity and quitting the app can delay or prevent delivery. Quiet hours can cross midnight. Other events during quiet hours are skipped.
 
-## Accounts, trends and auto-continuation
+## Accounts and trends
 
 - **Accounts** lets you label accounts, pause monitoring individually, and inspect subscriptions, credits held, usable credits and expiry dates. Switching the account in view leaves the Codex login alone.
 - **Trends** records quota percentages locally per account on successful refreshes by default. Choose a window and range, then select two points to measure consumption across resets. Today’s consumption starts at local midnight and can exceed 100% across resets. With enough samples, a local forecast estimates whether the quota will last. You can pause collection or clear the current account’s history.
-- **Quota auto-continuation** is off by default. When enabled for an account, it sends a real, minimal `hi` request at the weekly reset or on detecting a new cycle. This can consume a small amount of quota. Eligible retries are scheduled at 1, 5 and 30 minutes after reset. Successful or uncertain sends stop further attempts. The app must be running and the computer awake. Resuming more than 30 minutes late can miss the cycle. **Test now** asks for confirmation and sends only once.
 
 ## Screenshots
 
@@ -73,7 +72,7 @@ Alerts depend on the running app, successful refreshes and OS permissions. Sleep
 
 ![Reset-credit lead time, recurrence and quiet hours](docs/images/notifications-en.png)
 
-[Accounts](docs/images/accounts-credits-en.png) · [Retry countdown](docs/images/retry-en.png) · [Usage trends](docs/images/trends-en.png) · [Auto-continuation](docs/images/auto-continue-en.png) · [Full bilingual gallery and capture instructions](docs/screenshots.md)
+[Accounts](docs/images/accounts-credits-en.png) · [Retry countdown](docs/images/retry-en.png) · [Usage trends](docs/images/trends-en.png) · [Full bilingual gallery and capture instructions](docs/screenshots.md)
 
 The screenshots use synthetic data and example settings.
 

@@ -1,4 +1,4 @@
-import { act, cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SettingsWindow from './SettingsWindow';
@@ -6,7 +6,6 @@ import i18n from '@/shared/i18n/i18n';
 import { defaultSettings } from '@/features/settings/defaultSettings';
 import { type AppUpdateInfo } from '@/contracts/updates';
 import { type NotificationEnableResult, type Settings } from '@/contracts/settings';
-import { type QuotaAutoContinueStatus } from '@/contracts/continuation';
 import { type UsageHistoryResponse } from '@/contracts/history';
 
 // A full MUI render and the subsequent locale change can take over a second
@@ -22,9 +21,6 @@ const bridgeMocks = vi.hoisted(() => ({
   sendTestNotification: vi.fn(),
   getUsageHistory: vi.fn(),
   setHistoryEnabled: vi.fn(),
-  getQuotaAutoContinueStatus: vi.fn(),
-  setQuotaAutoContinueEnabled: vi.fn(),
-  testQuotaAutoContinue: vi.fn(),
   clearUsageHistory: vi.fn(),
   reportSettingsUiFault: vi.fn(),
   getDiagnostics: vi.fn(),
@@ -40,7 +36,6 @@ const bridgeMocks = vi.hoisted(() => ({
   listenForAppUpdateProgress: vi.fn(),
   listenForSettingsNavigation: vi.fn(),
   listenForUsageHistory: vi.fn(),
-  listenForQuotaAutoContinue: vi.fn(),
 }));
 
 const accountMocks = vi.hoisted(() => ({ useAccounts: vi.fn(), refreshAccounts: vi.fn() }));
@@ -55,7 +50,6 @@ const windowMocks = vi.hoisted(() => ({ setBackgroundColor: vi.fn(), setTheme: v
 vi.mock('@/features/usage/usageApi', () => ({ usageApi: bridgeMocks }));
 vi.mock('@/features/settings/settingsApi', () => ({ settingsApi: bridgeMocks }));
 vi.mock('@/features/history/historyApi', () => ({ historyApi: bridgeMocks }));
-vi.mock('@/features/continuation/continuationApi', () => ({ continuationApi: bridgeMocks }));
 vi.mock('@/features/updates/updateApi', () => ({ updateApi: bridgeMocks }));
 vi.mock('@/features/notifications/notificationApi', () => ({ notificationApi: bridgeMocks }));
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => windowMocks }));
@@ -108,22 +102,6 @@ async function resetTestLanguage(language: 'zh-CN' | 'en') {
   document.documentElement.lang = language;
 }
 
-const disabledQuotaAutoContinue: QuotaAutoContinueStatus = {
-  enabled: false,
-  phase: 'disabled',
-  targetResetAt: null,
-  nextAttemptAt: null,
-  attemptedCount: 0,
-  lastAttemptAt: null,
-  lastSuccessAt: null,
-  lastErrorCode: null,
-  selectedModel: null,
-  lastAutomaticResult: null,
-  lastManualResult: null,
-  lastTriggerReason: null,
-  lastResetDetectedAt: null,
-};
-
 function installMatchMedia(prefersDark = false) {
   vi.stubGlobal(
     'matchMedia',
@@ -151,25 +129,9 @@ function prepareBridge(settings: Settings = zhSettings) {
     ...settings,
     historyEnabled: enabled,
   }));
-  bridgeMocks.getQuotaAutoContinueStatus.mockResolvedValue({
-    ...disabledQuotaAutoContinue,
-    enabled: settings.quotaAutoContinueEnabled,
-    phase: settings.quotaAutoContinueEnabled ? 'scheduled' : 'disabled',
-  });
-  bridgeMocks.setQuotaAutoContinueEnabled.mockImplementation(async (enabled: boolean) => ({
-    ...disabledQuotaAutoContinue,
-    enabled,
-    phase: enabled ? 'waitingForWeeklyWindow' : 'disabled',
-  }));
-  bridgeMocks.testQuotaAutoContinue.mockResolvedValue({
-    ...disabledQuotaAutoContinue,
-    phase: 'succeeded',
-    lastSuccessAt: '2030-01-04T12:00:00Z',
-    selectedModel: 'gpt-5.4',
-  });
   bridgeMocks.clearUsageHistory.mockResolvedValue(undefined);
   bridgeMocks.reportSettingsUiFault.mockResolvedValue(undefined);
-  bridgeMocks.getDiagnostics.mockResolvedValue('CodexUsageBar diagnostics schema: 1\nplatform: macos');
+  bridgeMocks.getDiagnostics.mockResolvedValue('CodexUsageBar diagnostics schema: 3\nplatform: macos');
   bridgeMocks.getAutostart.mockResolvedValue(false);
   bridgeMocks.setAutostart.mockImplementation(async (enabled: boolean) => enabled);
   bridgeMocks.getAppUpdateInfo.mockResolvedValue({
@@ -186,15 +148,13 @@ function prepareBridge(settings: Settings = zhSettings) {
   bridgeMocks.listenForAppUpdateProgress.mockResolvedValue(() => undefined);
   bridgeMocks.listenForSettingsNavigation.mockResolvedValue(() => undefined);
   bridgeMocks.listenForUsageHistory.mockResolvedValue(() => undefined);
-  bridgeMocks.listenForQuotaAutoContinue.mockResolvedValue(() => undefined);
   openerMocks.openUrl.mockResolvedValue(undefined);
   clipboardMocks.writeText.mockResolvedValue(undefined);
 }
 
-async function renderLoaded(settings: Settings = zhSettings, quotaStatus?: QuotaAutoContinueStatus) {
+async function renderLoaded(settings: Settings = zhSettings) {
   await resetTestLanguage(settings.language === 'en' ? 'en' : 'zh-CN');
   prepareBridge(settings);
-  if (quotaStatus) bridgeMocks.getQuotaAutoContinueStatus.mockResolvedValue(quotaStatus);
   const result = render(<SettingsWindow />);
   await screen.findByRole('heading', { name: settings.language === 'en' ? 'Display' : '显示' });
   await waitFor(() =>
@@ -219,7 +179,7 @@ beforeEach(async () => {
   accountMocks.useAccounts.mockReturnValue({
     loadState: 'ready',
     selectedId: 'test',
-    accounts: [{ id: 'test', label: 'Demo', enabled: true, model: null, dashboard: { planLabel: 'plus' } }],
+    accounts: [{ id: 'test', label: 'Demo', enabled: true, dashboard: { planLabel: 'plus' } }],
   });
   accountMocks.refreshAccounts.mockResolvedValue(undefined);
   await resetTestLanguage('zh-CN');
@@ -256,22 +216,20 @@ describe('SettingsWindow', { timeout: 30_000 }, () => {
     await waitFor(() => expect(windowMocks.setTheme).toHaveBeenLastCalledWith(null));
   });
 
-  it('provides eight ordered sidebar categories and keeps data settings focused on refresh and privacy', async () => {
+  it('provides seven ordered sidebar categories and keeps data settings focused on refresh and privacy', async () => {
     await renderLoaded();
 
     expect(screen.getByRole('button', { name: '显示' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('button', { name: '数据与刷新' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '通知' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '趋势' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '额度自动接续' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '启动' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '关于与更新' })).toBeTruthy();
     expect(
-      screen
+      within(screen.getByRole('navigation'))
         .getAllByRole('button')
-        .slice(0, 8)
         .map((button) => button.textContent),
-    ).toEqual(['账号管理', '显示', '数据与刷新', '通知', '趋势', '额度自动接续', '启动', '关于与更新']);
+    ).toEqual(['账号管理', '显示', '数据与刷新', '通知', '趋势', '启动', '关于与更新']);
 
     fireEvent.click(screen.getByRole('button', { name: '数据与刷新' }));
     expect(await screen.findByRole('heading', { name: '数据与刷新' })).toBeTruthy();
@@ -285,12 +243,20 @@ describe('SettingsWindow', { timeout: 30_000 }, () => {
     expect(screen.queryByRole('switch', { name: '启用系统通知' })).toBeNull();
     expect(screen.queryByRole('spinbutton', { name: '低额度阈值 (%)' })).toBeNull();
     expect(screen.queryByRole('switch', { name: '静默时段' })).toBeNull();
-    expect(screen.getByText(/用量数据默认由 Rust 后端只读获取/)).toBeTruthy();
+    expect(screen.getByText(/Rust 后端只读查询用量，不会调用模型/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '启动' }));
     expect(await screen.findByRole('heading', { name: '启动' })).toBeTruthy();
     expect(screen.getByRole('switch', { name: '开机启动' })).toBeTruthy();
     expect(screen.getByRole('switch', { name: '关闭时最小化到托盘' })).toBeTruthy();
+  });
+
+  it('describes read-only usage checks in English', async () => {
+    await renderLoaded(enSettings);
+    const nav = within(screen.getByRole('navigation'));
+    expect(nav.getAllByRole('button')).toHaveLength(7);
+    fireEvent.click(nav.getByRole('button', { name: 'Data & refresh' }));
+    expect(screen.getByText(/checks usage without calling a model/)).toBeTruthy();
   });
 
   it('keeps account actions unavailable while loading and directs empty accounts to import', async () => {
@@ -302,9 +268,6 @@ describe('SettingsWindow', { timeout: 30_000 }, () => {
     accountMocks.useAccounts.mockReturnValue({ loadState: 'ready', selectedId: null, accounts: [] });
     view.rerender(<SettingsWindow />);
     expect(screen.queryByRole('button', { name: '清除历史' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '额度自动接续' }));
-    expect(screen.queryByRole('button', { name: '立即测试' })).toBeNull();
-    expect(screen.queryByRole('switch', { name: '启用额度自动接续' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '打开账号管理' }));
     expect(await screen.findByRole('heading', { name: '账号管理' })).toBeTruthy();
   });
@@ -317,104 +280,6 @@ describe('SettingsWindow', { timeout: 30_000 }, () => {
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
     expect(accountMocks.refreshAccounts).toHaveBeenCalledTimes(1);
     expect(bridgeMocks.getUsageHistory).not.toHaveBeenCalled();
-  });
-
-  it('requires confirmation before enabling or manually testing quota auto-continuation', async () => {
-    await renderLoaded();
-    fireEvent.click(screen.getByRole('button', { name: '额度自动接续' }));
-    expect(await screen.findByRole('heading', { name: '额度自动接续' })).toBeTruthy();
-    expect((screen.getByRole('switch', { name: '启用额度自动接续' }) as HTMLInputElement).checked).toBe(
-      false,
-    );
-    expect(screen.getByText('关闭')).toBeTruthy();
-    expect(screen.getByText('0 / 4')).toBeTruthy();
-    expect(screen.getByText(/这不是只读操作/)).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('switch', { name: '启用额度自动接续' }));
-    expect(await screen.findByRole('dialog', { name: '启用额度自动接续？' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '取消' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(bridgeMocks.setQuotaAutoContinueEnabled).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole('switch', { name: '启用额度自动接续' }));
-    fireEvent.click(await screen.findByRole('button', { name: '确认发送' }));
-    await waitFor(() => expect(bridgeMocks.setQuotaAutoContinueEnabled).toHaveBeenCalledWith(true, 'test'));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-
-    fireEvent.click(screen.getByRole('button', { name: '立即测试' }));
-    expect(await screen.findByRole('dialog', { name: '立即发送真实测试请求？' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '取消' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(bridgeMocks.testQuotaAutoContinue).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole('button', { name: '立即测试' }));
-    fireEvent.click(await screen.findByRole('button', { name: '确认发送' }));
-    await waitFor(() => expect(bridgeMocks.testQuotaAutoContinue).toHaveBeenCalledTimes(1));
-  });
-
-  it('renders the quota auto-continuation safety boundary in English', async () => {
-    await renderLoaded(enSettings, {
-      ...disabledQuotaAutoContinue,
-      enabled: true,
-      phase: 'scheduled',
-      lastTriggerReason: 'deadlineReached',
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Quota Auto-Continuation' }));
-
-    expect(await screen.findByRole('heading', { name: 'Quota Auto-Continuation' })).toBeTruthy();
-    expect(screen.getByRole('switch', { name: 'Enable Quota Auto-Continuation' })).toBeTruthy();
-    expect(screen.getByText(/This is not read-only/)).toBeTruthy();
-    expect(screen.getByText('Reset deadline reached')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Test now' })).toBeTruthy();
-  });
-
-  it('separates automatic and manual results and identifies quota recovery triggers', async () => {
-    await renderLoaded(
-      { ...zhSettings, quotaAutoContinueEnabled: true },
-      {
-        ...disabledQuotaAutoContinue,
-        enabled: true,
-        phase: 'scheduled',
-        lastTriggerReason: 'quotaRecovered',
-        lastResetDetectedAt: '2030-01-04T11:59:55Z',
-        lastAutomaticResult: {
-          attemptedAt: '2030-01-04T12:00:00Z',
-          successAt: '2030-01-04T12:00:03Z',
-          errorCode: null,
-          model: 'gpt-5.4',
-          slotIndex: 0,
-        },
-        lastManualResult: {
-          attemptedAt: '2030-01-03T12:00:00Z',
-          successAt: null,
-          errorCode: 'network',
-          model: null,
-          slotIndex: null,
-        },
-      },
-    );
-    fireEvent.click(screen.getByRole('button', { name: '额度自动接续' }));
-
-    expect(await screen.findByText('最近自动结果')).toBeTruthy();
-    expect(screen.getByText('最近手动测试')).toBeTruthy();
-    expect(screen.getByText('额度恢复')).toBeTruthy();
-    expect(screen.getByText(/成功（.*） · 第 1 个尝试槽 · 模型 gpt-5\.4/)).toBeTruthy();
-    expect(screen.getByText(/失败：网络请求失败/)).toBeTruthy();
-  });
-
-  it('preserves the dedicated quota auto-continuation flag during ordinary settings saves', async () => {
-    const enabledSettings = { ...zhSettings, quotaAutoContinueEnabled: true };
-    await renderLoaded(enabledSettings);
-
-    fireEvent.click(screen.getByRole('switch', { name: '始终置顶' }));
-    await waitFor(() =>
-      expect(bridgeMocks.saveSettings).toHaveBeenCalledWith({
-        ...enabledSettings,
-        alwaysOnTop: true,
-        quotaAutoContinueEnabled: true,
-      }),
-    );
-    expect(bridgeMocks.setQuotaAutoContinueEnabled).not.toHaveBeenCalled();
   });
 
   it('persists display settings and reports the result', async () => {
@@ -449,10 +314,6 @@ describe('SettingsWindow', { timeout: 30_000 }, () => {
       order.push('listen-navigation');
       return () => undefined;
     });
-    bridgeMocks.listenForQuotaAutoContinue.mockImplementation(async () => {
-      order.push('listen-quota-auto-continue');
-      return () => undefined;
-    });
     bridgeMocks.getSettings.mockImplementation(async () => {
       order.push('get-settings');
       settingsListener?.(newerSettings);
@@ -466,10 +327,6 @@ describe('SettingsWindow', { timeout: 30_000 }, () => {
       order.push('get-update');
       return { ...availableUpdate, updateAvailable: false };
     });
-    bridgeMocks.getQuotaAutoContinueStatus.mockImplementation(async () => {
-      order.push('get-quota-auto-continue');
-      return disabledQuotaAutoContinue;
-    });
 
     render(<SettingsWindow />);
     await screen.findByRole('heading', { name: '显示' });
@@ -479,15 +336,9 @@ describe('SettingsWindow', { timeout: 30_000 }, () => {
       order.indexOf('get-settings'),
       order.indexOf('get-autostart'),
       order.indexOf('get-update'),
-      order.indexOf('get-quota-auto-continue'),
     );
-    for (const listener of [
-      'listen-settings',
-      'listen-update',
-      'listen-progress',
-      'listen-navigation',
-      'listen-quota-auto-continue',
-    ]) {
+    for (const listener of ['listen-settings', 'listen-update', 'listen-progress', 'listen-navigation']) {
+      expect(order).toContain(listener);
       expect(order.indexOf(listener)).toBeLessThan(firstRead);
     }
   });
@@ -1084,7 +935,7 @@ describe('SettingsWindow', { timeout: 30_000 }, () => {
   });
 
   it('keeps sanitized diagnostics, issue reporting, and release notes as separate actions', async () => {
-    const diagnostics = 'CodexUsageBar diagnostics schema: 1\nplatform: macos';
+    const diagnostics = 'CodexUsageBar diagnostics schema: 3\nplatform: macos';
     await renderLoaded();
     bridgeMocks.getDiagnostics.mockResolvedValueOnce(diagnostics);
     fireEvent.click(screen.getByRole('button', { name: '关于与更新' }));

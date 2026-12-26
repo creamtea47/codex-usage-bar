@@ -33,8 +33,6 @@ fn diagnostics_are_limited_to_the_fixed_safe_field_set() {
         history_sample_count: 12,
         history_storage_status: HistoryStorageStatus::Ready,
         minimize_to_tray_on_close: true,
-        quota_auto_continue_enabled: true,
-        quota_auto_continue_phase: QuotaAutoContinuePhase::Scheduled,
     });
     let fields = report
         .lines()
@@ -64,8 +62,6 @@ fn diagnostics_are_limited_to_the_fixed_safe_field_set() {
             "historySampleCount",
             "historyStorageStatus",
             "minimizeToTrayOnClose",
-            "quotaAutoContinueEnabled",
-            "quotaAutoContinuePhase",
         ]
     );
     let normalized = report.to_ascii_lowercase();
@@ -111,8 +107,7 @@ async fn diagnostics_only_count_samples_for_the_selected_account() {
         UsageClient::new().unwrap(),
         Default::default(),
         dir.join("settings.json"),
-    )
-    .unwrap();
+    );
     {
         let mut runtime = state.shared.usage_history.lock().await;
         runtime

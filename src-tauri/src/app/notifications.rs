@@ -68,7 +68,7 @@ pub(crate) fn reset_credit_notification_allowed(
 }
 
 /// 统一识别器只暴露脱敏窗口范围；调用层在同一成功快照中选择相同范围、
-/// 最早重置的窗口，从而关联通知和趋势，同时不把上游窗口 ID 写入状态文件。
+/// 最早重置的窗口，从而关联通知，同时不把上游窗口 ID 写入状态文件。
 pub(crate) fn quota_window_index(
     snapshot: &DashboardSnapshot,
     window_seconds: i64,
@@ -189,7 +189,7 @@ pub(crate) fn send_usage_notifications(
         })
         .collect::<Vec<_>>();
     let observed_at = snapshot.refreshed_at.unwrap_or_else(Utc::now);
-    let pending_event = state.quota_auto_continue.pending_reset_event(observed_at);
+    let pending_event = state.weekly_reset.pending_reset_event();
     let matched_event = pending_event.as_ref().and_then(|event| {
         quota_window_index(snapshot, event.window_seconds).map(|window_index| {
             MatchedQuotaResetEvent {
@@ -229,7 +229,7 @@ pub(crate) fn send_usage_notifications(
             None
         };
         if let Some(disposition) = disposition {
-            state.quota_auto_continue.mark_notification_suppressed(
+            state.weekly_reset.mark_notification_suppressed(
                 &event.event_id,
                 disposition,
                 Utc::now(),
@@ -278,7 +278,7 @@ pub(crate) fn send_usage_notifications(
     // `queued` 只在平台调用成功后记录，保证审计日志描述的是真实调用结果。
     if let Some(event_id) = reset_event_id {
         if !state
-            .quota_auto_continue
+            .weekly_reset
             .mark_notification_claimed(event_id, Utc::now())
         {
             log::warn!("额度重置通知未能持久化领取状态，已取消本次平台调用。");
@@ -290,7 +290,7 @@ pub(crate) fn send_usage_notifications(
         Ok(()) => {
             if let Some(event_id) = reset_event_id {
                 if !state
-                    .quota_auto_continue
+                    .weekly_reset
                     .mark_notification_queued(event_id, Utc::now())
                 {
                     log::warn!("额度重置通知平台调用成功，但处置结果未能持久化。");
@@ -300,7 +300,7 @@ pub(crate) fn send_usage_notifications(
         Err(_) => {
             if let Some(event_id) = reset_event_id {
                 state
-                    .quota_auto_continue
+                    .weekly_reset
                     .mark_notification_failed(event_id, Utc::now());
             }
             log::warn!("系统通知发送失败：类别=platform。");

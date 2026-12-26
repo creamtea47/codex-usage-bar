@@ -2,7 +2,7 @@
 
 [使用与开发指南](guide-zh.md) · [English guide](guide.md) · [IPC 参考](ipc.md) · [截图指南](screenshots.md)
 
-应用由一个 Tauri 2 进程和两个按需创建的 WebView 组成。`main` 显示悬浮卡，`settings` 提供账号管理、偏好、趋势、接续和更新。两个窗口都释放后，Rust 仍负责托盘、刷新、提醒和已启用的后台任务。
+应用由一个 Tauri 2 进程和两个按需创建的 WebView 组成。`main` 显示悬浮卡，`settings` 提供账号管理、偏好、趋势和更新。两个窗口都释放后，Rust 仍负责托盘、刷新、提醒和已启用的后台任务。
 
 ## 前端模块
 
@@ -13,7 +13,7 @@
 | `features/accounts/` | `accountsApi.ts` 封装命令，`accountStore.ts` 管理账号快照和订阅，`accountActions.ts` 写入后重读。两个窗口复用 `AccountSelector.tsx`。 |
 | `features/usage/`、`features/history/` | 额度、建议值和预测展示，历史查询、图表数据转换、区间选择和周期明细。 |
 | `features/settings/`、`features/notifications/` | 设置面板、提醒规则、权限和测试通知。 |
-| `features/continuation/`、`features/updates/` | 接续状态及操作、版本检查、安装确认和进度。 |
+| `features/updates/` | 版本检查、安装确认和进度。 |
 | `contracts/`、`platform/`、`shared/` | 分别定义传输类型、适配原生 SDK、提供主题、格式化及中英文资源。 |
 
 React 19 与 TypeScript 负责视图和状态，Material UI 提供控件，i18next 管理翻译，Recharts 绘制趋势。模块内用相对导入，跨模块用 `@/`。页面只由所属业务和应用层装配。`pnpm lint` 检查依赖方向、循环引用和绕过平台层的调用。测试与实现放在一起，跨窗口装配用例放在 `src/app/`。
@@ -24,12 +24,12 @@ React 19 与 TypeScript 负责视图和状态，Material UI 提供控件，i18ne
 
 | `src-tauri/src/` 下的目录 | 主要职责 |
 |---|---|
-| `app/state.rs`、`app/account_hub.rs` | `SharedState` 共享设置、历史存储、更新器和窗口位置。`AccountHub` 为每个账号构造独立的 `AppState`，持有刷新排期、快照、提醒基线、明细缓存和接续状态。 |
+| `app/state.rs`、`app/account_hub.rs` | `SharedState` 共享设置、历史存储、更新器和窗口位置。`AccountHub` 为每个账号构造独立的 `AppState`，持有刷新排期、快照、提醒基线和明细缓存。 |
 | `app/refresh.rs`、`app/network.rs`、`infra/network.rs` | 合并并发刷新，按截止时间唤醒任务，识别全局连接变化。macOS 观察网络和代理设置变化。 |
 | `app/tray.rs`、`app/tray/summary.rs`、`app/windows.rs`、`app/lightweight.rs` | 托盘菜单、建议值时钟、窗口布局、显隐和 WebView 释放与重建。 |
 | `app/notifications.rs`、`app/reset_credits.rs`、`infra/credit_baseline.rs` | 执行提醒规则、发送本地化通知，共享只读重置卡明细并持久化到账及到期记录。 |
 | `app/history.rs`、`domain/history/`、`infra/history_store.rs` | 按账号协调查询和写入，完成采样、分层压缩、预测与分析，处理迁移、备份及原子替换。 |
-| `domain/quota_reset.rs`、`domain/continuation.rs`、`app/continuation/`、`app/continuation_scheduler.rs` | 识别周额度新周期，处理接续状态、请求交付和重试。`infra/continuation_store.rs` 管理落盘和迁移。 |
+| `domain/quota_reset.rs`、`domain/quota_reset/weekly.rs`、`infra/weekly_reset.rs` | 根据成功的用量快照识别周额度重置，保存趋势周期标识和重置通知状态。升级时只迁移旧文件中的重置基线和通知状态。 |
 | `infra/login.rs`、`infra/accounts.rs`、`infra/auth.rs`、`infra/usage.rs` | 系统浏览器 OAuth 与 PKCE 回调、托管凭证、文件导入与续期、用量及重置卡明细请求。 |
 | `app/updates.rs`、`infra/app_update.rs` | 定时检查公开清单，用户确认后下载并验证更新包签名。 |
 
@@ -38,7 +38,7 @@ React 19 与 TypeScript 负责视图和状态，Material UI 提供控件，i18ne
 1. 账号选择只决定显示对象。请求绑定发起时的账号。已移除账号、过期网络请求和被新快照替代的结果不能覆盖当前视图。没有账号时主卡返回未登录状态。
 2. 同账号的并发刷新复用正在执行的结果，只有提交者发布事件。正常刷新使用用户间隔，失败后按 1、3、5、10、30 分钟退避，成功时恢复。暂停监测会清除排期。暂停账号的手动读取不影响全局断开和恢复事件。断线通知按实际截止时间计算剩余分秒。
 3. 托盘只缓存当前查看账号的快照。有效的 5 小时和周窗口按剩余时间占比计算建议保留量，在显示值即将变化时更新菜单，无需联网。趋势中的耗尽预测另用本周期的实测记录计算。
-4. `domain/notifications.rs` 按账号保存低额度和节奏基线，规则变化时只重建对应项。5 小时低额度提醒需越过原截止时间并观察到新截止时间后才能再次触发。周额度重置提醒与接续共用重置识别结果。
+4. `domain/notifications.rs` 按账号保存低额度和节奏基线，规则变化时只重建对应项。5 小时低额度提醒需越过原截止时间并观察到新截止时间后才能再次触发。周额度恢复到 100%，或旧截止时间已到且服务端给出更晚的截止时间时，重置提醒与趋势分段共用同一次识别结果。
 5. 监测中账号成功刷新且持有重置卡时，`app/reset_credits.rs` 检查通知开关、权限和静默时段，再异步读取明细。账号页与后台共享 5 分钟缓存，持有量变化后失效。发送前再次核对账号、刷新代次、网络状态及明细。通知提交成功后才按到期时间、张数和发送时刻记录，无需保存卡号。静默结束后在下次符合条件的刷新中重新判断。
 
 ## 数据和发布边界

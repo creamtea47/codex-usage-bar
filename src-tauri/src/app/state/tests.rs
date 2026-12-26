@@ -43,7 +43,6 @@ fn open_state(dir: &std::path::Path) -> super::AppState {
         super::StoredSettings::default(),
         dir.join(super::SETTINGS_FILE_NAME),
     )
-    .unwrap()
 }
 
 #[test]
@@ -87,6 +86,7 @@ async fn incompatible_or_unreadable_history_is_read_only_even_after_refresh() {
             .apply_history_to_snapshot(
                 &mut super::DashboardSnapshot::default(),
                 &super::UsageAccountIdentity::AccountId("fixture".into()),
+                None,
             )
             .await;
         assert!(!result.changed);
@@ -145,6 +145,7 @@ async fn paused_history_and_missing_account_cannot_change_the_previous_partition
         .apply_history_to_snapshot(
             &mut super::DashboardSnapshot::default(),
             &super::UsageAccountIdentity::AccountId("other".into()),
+            None,
         )
         .await;
     assert!(!result.changed);

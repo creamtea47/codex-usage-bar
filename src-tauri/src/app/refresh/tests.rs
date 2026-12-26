@@ -21,7 +21,6 @@ fn stale_refresh_result_cannot_publish_after_a_newer_snapshot_commit() {
         was_successful: true,
         should_emit: true,
         history_effect: HistoryRefreshEffect::default(),
-        quota_auto_continue_changed: false,
         reset_credit_observation: None,
     };
     assert!(refresh_result_is_current(&current_result, &snapshot));
@@ -94,8 +93,7 @@ async fn interval_changes_do_not_postpone_backoff_or_schedule_paused_accounts() 
         UsageClient::new().unwrap(),
         StoredSettings::default(),
         dir.join("settings.json"),
-    )
-    .unwrap();
+    );
     state.account = Some(ManagedAccount::new(id.clone(), store.clone()));
     state.stored_settings().preferences.refresh_interval_seconds = 1_800;
     let before = Utc::now();
@@ -146,8 +144,7 @@ async fn concurrent_refresh_waits_for_the_single_flight_result_without_rebroadca
         UsageClient::new().unwrap(),
         StoredSettings::default(),
         dir.join("settings.json"),
-    )
-    .unwrap();
+    );
     let expected = DashboardSnapshot {
         account_id: None,
         status: DashboardStatus::Ready,
@@ -210,7 +207,6 @@ fn paused_manual_reads_cannot_consume_global_connection_transitions() {
         was_successful: false,
         should_emit: true,
         history_effect: HistoryRefreshEffect::default(),
-        quota_auto_continue_changed: false,
         reset_credit_observation: None,
     };
     assert_eq!(observe_connectivity(&connectivity, &result, false), None);
@@ -236,4 +232,75 @@ fn paused_manual_reads_cannot_consume_global_connection_transitions() {
         observe_connectivity(&connectivity, &result, true),
         Some(false)
     );
+}
+
+#[tokio::test]
+async fn weekly_recovery_uses_read_only_refresh_for_both_history_and_notifications() {
+    use crate::domain::quota_reset::QuotaResetReason;
+    use crate::infra::accounts::{AccountStore, ImportSource, ManagedAccount};
+    use crate::infra::weekly_reset;
+    use serde_json::{json, Value};
+    use std::fs;
+
+    let dir = std::env::temp_dir().join(format!("codex-weekly-{}", rand::random::<u64>()));
+    let store = AccountStore::open(dir.join("accounts")).unwrap();
+    let id = store
+        .import_document(
+            &json!({"tokens":{"account_id":"fixture","access_token":"fixture"}}),
+            ImportSource::BrowserLogin,
+        )
+        .unwrap();
+    let account_dir = store.account_directory(&id);
+    // 旧截止时间保持不变，99% 恢复到 100% 就应切换到新周期。
+    let reset_at = (Utc::now() + ChronoDuration::days(3)).timestamp();
+    let (base, requests, server) = crate::test_support::http::mock_http_server(
+        [1, 0, 0]
+            .into_iter()
+            .map(|used| {
+                (
+                    "200 OK",
+                    json!({"rate_limit":{"secondary_window":{
+                        "used_percent":used, "limit_window_seconds":604800, "reset_at":reset_at,
+                        "reset_after_seconds":259200
+                    }}})
+                    .to_string(),
+                )
+            })
+            .collect(),
+    );
+    let client = UsageClient::for_test_server(&base);
+    let root = AppState::new(
+        client.clone(),
+        StoredSettings::default(),
+        dir.join("settings.json"),
+    );
+    let state = AppState::for_account(
+        client,
+        root.shared,
+        &account_dir,
+        Some(ManagedAccount::new(id, store)),
+    );
+    for remaining in [99, 100, 100] {
+        let result = state.refresh_dashboard().await;
+        assert!(result.was_successful);
+        assert_eq!(
+            result.snapshot.quota_windows[0].remaining_percent,
+            remaining
+        );
+        assert!(requests
+            .recv()
+            .unwrap()
+            .starts_with("GET /backend-api/wham/usage "));
+    }
+    server.join().unwrap();
+    let event = state.weekly_reset.pending_reset_event().unwrap();
+    assert_eq!(event.reason, QuotaResetReason::QuotaRecovered);
+    let history: Value =
+        serde_json::from_slice(&fs::read(&state.shared.history_path).unwrap()).unwrap();
+    let cycles = history["streams"][0]["cycles"].as_array().unwrap();
+    assert_eq!(cycles.len(), 2);
+    assert_eq!(cycles[1]["generationId"], event.generation_id);
+    assert!(account_dir.join(weekly_reset::STATE_FILE_NAME).exists());
+    assert!(!account_dir.join(weekly_reset::LEGACY_FILE_NAME).exists());
+    fs::remove_dir_all(dir).unwrap();
 }

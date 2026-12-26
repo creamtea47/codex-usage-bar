@@ -1,6 +1,5 @@
 pub(crate) mod access;
 pub(crate) mod accounts;
-pub(crate) mod continuation;
 pub(crate) mod diagnostics;
 pub(crate) mod events;
 pub(crate) mod history;

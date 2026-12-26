@@ -1,7 +1,5 @@
 pub(crate) mod account_hub;
 pub(crate) mod bootstrap;
-pub(crate) mod continuation;
-pub(crate) mod continuation_scheduler;
 pub(crate) mod history;
 pub(crate) mod lightweight;
 #[cfg(target_os = "macos")]
