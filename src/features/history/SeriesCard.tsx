@@ -20,18 +20,12 @@ import {
 } from 'recharts';
 
 import type { CycleSummary, UsageHistoryRequest, UsageHistorySeries } from '@/contracts/history';
-import { forecastText, useForecastClock } from '@/features/usage/forecastPresentation';
+import { useForecastClock } from '@/features/usage/forecastPresentation';
 import { formatDateTime } from '@/shared/format';
 import { CycleList, RangeSummaryView } from './HistoryDetails';
 import { SeriesSummary } from './SeriesSummary';
 
-import {
-  prepareChartData,
-  validHistoryPoints,
-  historyTimeAxis,
-  fallbackWindowLabel,
-  forecastMessage,
-} from './chartData';
+import { prepareChartData, validHistoryPoints, historyTimeAxis, fallbackWindowLabel } from './chartData';
 import { useRangeSelection } from './useRangeSelection';
 
 interface SeriesCardProps {
@@ -89,10 +83,6 @@ export function SeriesCard({ accountId, request, series, sampleCount, language }
   const [chartFocused, setChartFocused] = useState(false);
   const label = fallbackWindowLabel(series.fallbackLabel, series.windowSeconds, language, t);
   const resetAt = series.currentResetAt ?? currentCycle?.resetAt ?? null;
-  const prediction =
-    series.currentResetAt || currentCycle
-      ? forecastText(series.forecast, resetAt, forecastNow, language)
-      : forecastMessage(series.forecast.status, series.forecast.exhaustsAt, language, t);
   const latest = points.at(-1);
   const selectedPoints = points.filter((p) => selection.includes(p.timestamp));
   const span = chart.domain[1] - chart.domain[0];
@@ -116,7 +106,7 @@ export function SeriesCard({ accountId, request, series, sampleCount, language }
           pb: 1.75,
         }}
       >
-        <SeriesSummary series={series} resetAt={resetAt} prediction={prediction} />
+        <SeriesSummary series={series} resetAt={resetAt} now={forecastNow} />
         <Stack
           direction="row"
           sx={{

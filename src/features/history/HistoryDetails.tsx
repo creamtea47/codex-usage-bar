@@ -23,7 +23,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CycleSamples, CycleSummary, RangeSummary, UsageHistoryRequest } from '@/contracts/history';
 import { formatDateTime } from '@/shared/format';
-import { forecastText, minuteDuration } from '@/features/usage/forecastPresentation';
+import { forecastText, minuteDuration, summarizeForecast } from '@/features/usage/forecastPresentation';
 
 export function RangeSummaryView({ summary }: { summary: RangeSummary | null }) {
   const { t, i18n } = useTranslation();
@@ -162,10 +162,17 @@ function CycleRow({
   const empty = cycle.firstExhaustedAt;
   const early =
     empty && cycle.resetAt ? Math.max(0, (Date.parse(cycle.resetAt) - Date.parse(empty)) / 1000) : 0;
+  const prediction = summarizeForecast(
+    cycle.forecast,
+    cycle.resetAt,
+    now,
+    i18n.language,
+    cycle.lastRemainingPercent,
+  );
   const description = empty
     ? t('feature.exhausted', { date: formatDateTime(empty, i18n.language) })
     : cycle.current
-      ? forecastText(cycle.forecast, cycle.resetAt, now, i18n.language)
+      ? (prediction.note ?? prediction.text)
       : t('feature.notExhausted');
   const used = 100 - cycle.lastRemainingPercent;
   const start = formatDateTime(cycle.startAt, i18n.language);
@@ -232,7 +239,6 @@ function CycleRow({
             color={warning ? 'warning.main' : cycle.current ? 'primary.main' : 'text.secondary'}
           >
             {description}
-            {early > 0 && ` (${t('feature.early', { duration: minuteDuration(early, i18n.language) })})`}
           </Typography>
         </Box>
       </AccordionSummary>
@@ -253,6 +259,16 @@ function CycleRow({
               {t('feature.firstLast')} {cycle.firstRemainingPercent}% → {cycle.lastRemainingPercent}% ·{' '}
               {t('feature.consumed')} {t('feature.pp', { percent: cycle.consumedPercent })}
             </Typography>
+            {early > 0 && (
+              <Typography variant="body2">
+                {t('feature.early', { duration: minuteDuration(early, i18n.language) })}
+              </Typography>
+            )}
+            {!empty && cycle.current && prediction.earlySeconds !== undefined && (
+              <Typography variant="body2">
+                {forecastText(cycle.forecast, cycle.resetAt, now, i18n.language)}
+              </Typography>
+            )}
             <Samples accountId={accountId} windowId={windowId} cycle={cycle} />
           </Stack>
         )}

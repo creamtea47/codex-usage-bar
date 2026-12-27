@@ -1,32 +1,16 @@
-import AccessTimeRoundedIcon from '@mui/icons-material/AccessTimeRounded';
-import CheckCircleOutlineRoundedIcon from '@mui/icons-material/CheckCircleOutlineRounded';
-import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded';
 import { Box, Stack, Typography } from '@mui/material';
-import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { UsageHistorySeries } from '@/contracts/history';
-import { formatDateTime, formatDuration } from '@/shared/format';
+import { ForecastMetric } from '@/features/usage/ForecastMetric';
+import { summarizeForecast } from '@/features/usage/forecastPresentation';
+import { formatDateTime } from '@/shared/format';
 import { clampPercent, safeConsumptionPercent } from './chartData';
 
 interface SeriesSummaryProps {
   series: UsageHistorySeries;
   resetAt: string | null;
-  prediction: string;
-}
-
-function Metric({ label, value, note }: { label: string; value: ReactNode; note: ReactNode }) {
-  return (
-    <Stack spacing={0.5} sx={{ minWidth: 0 }}>
-      <Typography variant="body2" color="text.secondary">
-        {label}
-      </Typography>
-      {value}
-      <Typography variant="caption" color="text.secondary">
-        {note}
-      </Typography>
-    </Stack>
-  );
+  now: number;
 }
 
 function Percentage({ value, primary }: { value: number | null; primary?: boolean }) {
@@ -34,7 +18,7 @@ function Percentage({ value, primary }: { value: number | null; primary?: boolea
   return (
     <Typography
       color={primary ? 'primary' : 'text.primary'}
-      sx={{ fontSize: 'clamp(26px, 4.6cqw, 34px)', lineHeight: '39px', fontWeight: 700 }}
+      sx={{ fontSize: 'var(--quota-number)', lineHeight: '39px', fontWeight: 700 }}
     >
       {value === null ? (
         <Box component="span" sx={{ fontSize: 17 }}>
@@ -43,7 +27,7 @@ function Percentage({ value, primary }: { value: number | null; primary?: boolea
       ) : (
         <>
           {Math.round(value)}
-          <Box component="span" sx={{ fontSize: '0.72em' }}>
+          <Box component="span" sx={{ fontSize: '0.72em', lineHeight: 1 }}>
             %
           </Box>
         </>
@@ -52,23 +36,28 @@ function Percentage({ value, primary }: { value: number | null; primary?: boolea
   );
 }
 
-export function SeriesSummary({ series, resetAt, prediction }: SeriesSummaryProps) {
+export function SeriesSummary({ series, resetAt, now }: SeriesSummaryProps) {
   const { t, i18n } = useTranslation();
   const { forecast, currentRemainingPercent, todayConsumedPercent } = series;
-  const safe = forecast.status === 'lastsUntilReset';
-  const early = forecast.status === 'exhaustsBeforeReset';
-  const Icon = safe ? CheckCircleOutlineRoundedIcon : early ? WarningAmberRoundedIcon : AccessTimeRoundedIcon;
+  const summary = summarizeForecast(forecast, resetAt, now, i18n.language, currentRemainingPercent);
   return (
     <Box
       sx={{
+        '--quota-number': 'clamp(25px, 4.6cqw, 32px)',
         display: 'grid',
-        gridTemplateColumns: '1fr 1fr 1.42fr',
+        gridTemplateColumns: '1fr 1.1fr 1.28fr',
         mb: 2,
-        '& > * + *': { borderLeft: 1, borderColor: 'divider', pl: 'clamp(12px, 3cqw, 30px)' },
-        '@container (max-width: 560px)': {
+        fontVariantNumeric: 'tabular-nums',
+        '& > :nth-of-type(2), & > :nth-of-type(3)': {
+          borderLeft: 1,
+          borderColor: 'divider',
+          pl: 'clamp(12px, 3cqw, 30px)',
+        },
+        '@container (max-width: 495px)': {
           gridTemplateColumns: '1fr 1fr',
           rowGap: 1.5,
-          '& > :last-child': {
+          '& > [role=region]': { mt: 0 },
+          '& > :nth-of-type(3)': {
             gridColumn: '1 / -1',
             borderLeft: 0,
             borderTop: 1,
@@ -84,47 +73,28 @@ export function SeriesSummary({ series, resetAt, prediction }: SeriesSummaryProp
         },
       }}
     >
-      <Metric
-        label={t('trends.current.label')}
-        value={
-          <Percentage
-            value={currentRemainingPercent === null ? null : clampPercent(currentRemainingPercent)}
-            primary
-          />
-        }
-        note={t('quota.resetAt', { date: formatDateTime(resetAt, i18n.language) })}
-      />
-      <Metric
-        label={t('trends.consumed.label')}
-        value={<Percentage value={safeConsumptionPercent(todayConsumedPercent)} />}
-        note={t('trends.sinceMidnight')}
-      />
-      <Metric
-        label={t('trends.forecast.label')}
-        value={
-          <Stack
-            direction="row"
-            sx={{
-              alignItems: 'center',
-              gap: 0.75,
-              minHeight: 39,
-              '@container (max-width: 560px)': { minHeight: 22 },
-            }}
-          >
-            <Icon color={safe ? 'primary' : early ? 'warning' : 'action'} sx={{ fontSize: 21 }} />
-            <Typography
-              sx={{ fontWeight: 700, fontSize: early ? 14 : 'clamp(15px, 2.5cqw, 19px)', lineHeight: 1.4 }}
-            >
-              {prediction}
-            </Typography>
-          </Stack>
-        }
-        note={t('trends.forecast.basis', {
-          count: forecast.sampleCount,
-          duration: formatDuration(forecast.observedSpanSeconds, i18n.language),
-          percent: Math.round(clampPercent(forecast.consumedPercent)),
-        })}
-      />
+      <Stack spacing={0.5} sx={{ minWidth: 0 }}>
+        <Typography variant="body2" sx={{ color: 'text.secondary', minHeight: 21 }}>
+          {t('trends.current.label')}
+        </Typography>
+        <Percentage
+          value={currentRemainingPercent === null ? null : clampPercent(currentRemainingPercent)}
+          primary
+        />
+        <Typography variant="caption" color="text.secondary">
+          {t('quota.resetAt', { date: formatDateTime(resetAt, i18n.language) })}
+        </Typography>
+      </Stack>
+      <Stack spacing={0.5} sx={{ minWidth: 0 }}>
+        <Typography variant="body2" sx={{ color: 'text.secondary', minHeight: 21 }}>
+          {t('trends.consumed.label')}
+        </Typography>
+        <Percentage value={safeConsumptionPercent(todayConsumedPercent)} />
+        <Typography variant="caption" color="text.secondary">
+          {t('trends.sinceMidnight')}
+        </Typography>
+      </Stack>
+      <ForecastMetric summary={summary} forecast={forecast} />
     </Box>
   );
 }

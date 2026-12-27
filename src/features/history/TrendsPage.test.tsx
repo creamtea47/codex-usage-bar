@@ -81,6 +81,7 @@ vi.mock('react-i18next', async (importOriginal) => {
     'trends.chart.reset': 'Reset',
     'trends.chart.noData': 'Not enough chart data.',
     'trends.forecast.label': 'Forecast',
+    'trends.forecast.details': 'Forecast details',
     'trends.forecast.collecting': 'Collecting data',
     'trends.forecast.stable': 'Recent usage is stable',
     'trends.forecast.exhaustsAt': 'Estimated empty {{date}}',
@@ -295,8 +296,12 @@ describe('TrendsPage', () => {
     expect(screen.getByText("Today's consumption")).toBeTruthy();
     expect(screen.getByText("Today's consumption").parentElement?.textContent).toContain('28%');
     expect(screen.getByText('Since local midnight')).toBeTruthy();
-    expect(screen.getByText((content) => content.endsWith('· 8% consumed'))).toBeTruthy();
-    expect(screen.getByText('Expected to last until reset')).toBeTruthy();
+    expect(screen.getByText('Until reset')).toBeTruthy();
+    expect(screen.queryByText(/8% consumed/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Forecast details' }));
+    expect(await screen.findByText(/8% consumed/)).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Forecast details' }), { key: 'Escape' });
+    expect(screen.queryByText(/8% consumed/)).toBeNull();
     expect(screen.queryByText('private-account@example.com')).toBeNull();
     expect(screen.getByRole('article', { name: 'Weekly limit trend' })).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Weekly limit history chart' })).toBeTruthy();
@@ -543,7 +548,7 @@ describe('TrendsPage', () => {
     expect(screen.getByText('Weekly limit')).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Weekly limit history chart' })).toBeTruthy();
     expect(screen.getByText(/3 samples/)).toBeTruthy();
-    expect(screen.getByText('Expected to last until reset')).toBeTruthy();
+    expect(screen.getByText('Until reset')).toBeTruthy();
     expect(getUsageHistory).toHaveBeenCalledTimes(1);
     expect(await screen.findByRole('button', { name: 'Close' })).toBeTruthy();
 

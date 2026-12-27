@@ -1,6 +1,6 @@
 import type { ParseKeys, TFunction } from 'i18next';
-import { formatDateTime, formatDuration } from '@/shared/format';
-import type { ForecastStatus, QuotaFallbackLabel } from '@/contracts/usage';
+import { formatDuration } from '@/shared/format';
+import type { QuotaFallbackLabel } from '@/contracts/usage';
 import type { UsageHistoryPoint } from '@/contracts/history';
 
 export type TrendsTranslationKey = Extract<ParseKeys, `trends.${string}`>;
@@ -113,21 +113,4 @@ export function fallbackWindowLabel(
   return translate('quota.fallbackLabel.window', {
     duration: formatDuration(windowSeconds, language),
   });
-}
-
-export function forecastMessage(
-  status: ForecastStatus,
-  exhaustsAt: string | null,
-  language: 'zh-CN' | 'en',
-  translate: TFunction,
-): string {
-  if (status === 'collecting') return translate('trends.forecast.collecting');
-  if (status === 'stable') return translate('trends.forecast.stable');
-  if (status === 'lastsUntilReset') return translate('trends.forecast.lastsUntilReset');
-  if (exhaustsAt) {
-    return translate('trends.forecast.exhaustsAt', {
-      date: formatDateTime(exhaustsAt, language),
-    });
-  }
-  return translate('trends.forecast.exhaustsBeforeReset');
 }
