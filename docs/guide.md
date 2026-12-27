@@ -1,4 +1,4 @@
-# CodexUsageBar v0.11.0 guide
+# CodexUsageBar v0.12.0 guide
 
 [README](../README.md) · [简体中文](guide-zh.md) · [Architecture](architecture.md) · [IPC reference](ipc.md) · [Screenshot instructions](screenshots.md)
 
@@ -10,7 +10,16 @@ Open **Settings → Accounts** from the widget. If no account registry exists, t
 - **Import from files** accepts multiple `auth.json` files through the native file picker. The app keeps restricted copies and leaves the originals in place. Managed sessions can refresh credentials within 30 minutes of expiry. Access-only credentials work until expiry. For a bound account, Codex handles renewal and the widget reads its file.
 - Select an account from the widget or Settings sidebar to change the view in both windows and the tray. Each monitored account refreshes independently. Pausing monitoring cancels its automatic refresh deadline. You can still refresh manually. Removing an account keeps its history and leaves Codex signed in.
 
-Expand an account for its login method, token expiry, IDs and paths. The subscription date comes from the credentials and may need verification. **Codex login source** checks the file on disk. An open Codex session may still be using cached credentials.
+### Check the login file and refresh usage
+
+- Opening Accounts or returning focus to the window rechecks the **Codex login file** on disk. Expand the status row for the identity and file path. Use the refresh icon on that row to repeat the check. An open Codex session may still use cached credentials.
+- Each limit shows the remaining percentage, forecast and reset time. **Refresh usage** checks only that account, preserving the current selection and monitoring setting. If a request fails, check the usage timestamp. The account in view can differ from the account in the Codex login file.
+- Use **Monitor** to control background refreshes. Open **…** to edit the note, apply the account to Codex or remove it. Applying and removing require confirmation.
+- Subscription dates come from the sign-in record. Hover over the credential date for details. A successful usage check can still show an old subscription date. Verify renewal separately if the recorded end date has passed.
+
+Expand **Account details**. **Profile** lists the login method, user and account IDs, subscription start date and balances, including zero extra credits and zero reset credits. **Sign-in & files** shows token expiry, managed file location and data sources. Long IDs and paths are shortened on screen. The copy buttons retain the full values. **Model availability** appears when the account has model records.
+
+[Profile](images/accounts-details-en.png) · [Login source and files](images/accounts-files-en.png) · [Multiple limits and credits](images/accounts-credits-en.png)
 
 **Apply to Codex** and **Restore previous Codex credentials** are separate Windows actions for file-based credential storage. Exit Codex desktop, CLI and IDE sessions first. The app backs up and verifies the credentials and preserves `config.toml` and custom provider settings. Reopen Codex manually.
 
@@ -38,7 +47,7 @@ In **Settings → Notifications**, turn on **Enable system notifications**, gran
 2. Choose **Once**, every **1–23 hours** or every **1–30 days**. The default is **Daily**, 24 hours after the previous successful submission to the OS.
 3. Keep the app running and monitoring enabled for that account. After a successful usage refresh with credits held, Rust checks expiry details in the background. A single notice gives the account, number of credits due and earliest local expiry. Checks never redeem credits or wake the computer.
 
-**Accounts** separates credits held from credits usable right now. Hover over the next expiry for individual dates. The page and background checks share a five-minute cache per account. A change in the held count invalidates it. A failed lookup keeps previous details visible for reference and offers a retry. Alerts require current details and skip used, expired or undated credits.
+**Accounts** separates credits held from credits usable right now. Hover over the held credit count for individual dates. The page and background checks share a five-minute cache per account. A change in the held count invalidates it. A failed lookup keeps previous details visible for reference and offers a retry. Alerts require current details and skip used, expired or undated credits.
 
 The app remembers successful alerts across restarts by account, expiry time and count. Additional credits with the same expiry can trigger another alert. **Quiet hours** are optional, initially 22:00–08:00 local time, including the start and excluding the end. Expiry checks resume on the next eligible refresh if the credits are still valid. Other alerts suppressed during quiet hours are skipped.
 
@@ -50,7 +59,13 @@ The app remembers successful alerts across restarts by account, expiry time and 
 
 ## Inspect Trends
 
-Open **Settings → Trends** to see the current balance, today's consumption and the forecast. The chart shows the last 24 hours by default and keeps your selected range when you switch quota windows. Expand a row in **Usage cycles** below the chart to see the samples for that cycle. **First sample** shows when recording began for that cycle, which can be later than the actual reset.
+Open **Settings → Trends** to see the current balance, today’s consumption and the forecast. The default range is 24 hours. Switching quota windows keeps the selected range.
+
+When a limit may run out before reset, **Estimated time left** highlights the duration. For example, at 21:24 a forecast of 2 h 51 m points to 00:15 tomorrow. The duration updates every minute and when the window regains focus. Select ⓘ for the sample count, observation period, consumption and estimated gap before reset. The forecast also indicates insufficient samples, stable usage or enough quota until reset. An elapsed prediction waits for new data.
+
+Expand a row in **Usage cycles** for the full timing, gap before reset and samples. **First sample** may be later than the actual reset. **Observed** marks the first recorded zero balance.
+
+[Trends overview](images/trends-en.png) · [Forecast details](images/trends-forecast-en.png)
 
 Collection starts enabled. Each account has its own local history. Choose a quota window and a range of 24 hours, 7 days, 30 days, all history or custom dates. The solid line shows observed balances and the dashed line shows the target. **Today's consumption** always starts at local midnight.
 
@@ -104,11 +119,11 @@ Look under `src-tauri/target/release/bundle/nsis/` or `dmg/`. Check the Windows 
 
 ## Publish a stable release
 
-1. Align `package.json`, `src-tauri/Cargo.toml`, the app entry in `src-tauri/Cargo.lock` and `src-tauri/tauri.conf.json`. Add bilingual notes in [`docs/releases/v0.11.0.md`](releases/v0.11.0.md). Review the [screenshots](screenshots.md) using synthetic accounts and run the checks above.
+1. Align `package.json`, `src-tauri/Cargo.toml`, the app entry in `src-tauri/Cargo.lock` and `src-tauri/tauri.conf.json`. Add bilingual notes in [`docs/releases/v0.12.0.md`](releases/v0.12.0.md). Review the [screenshots](screenshots.md) using synthetic accounts and run the checks above.
 2. Merge into `master` and run `git push origin master`. Wait for [build-and-release](../.github/workflows/build.yml) to pass on that exact commit. Branch CI validates and builds unsigned installers for Windows x64 and ARM64, Intel Mac and Apple silicon.
-3. Tag only the validated commit. For v0.11.0, with `master` still at that commit, run `git tag -a v0.11.0 master -m "CodexUsageBar v0.11.0"` then `git push origin v0.11.0`. Stable releases use `vX.Y.Z`. Signing steps use the GitHub Actions secret `TAURI_SIGNING_PRIVATE_KEY` and, for an encrypted key, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+3. Tag only the validated commit. For v0.12.0, with `master` still at that commit, run `git tag -a v0.12.0 master -m "CodexUsageBar v0.12.0"` then `git push origin v0.12.0`. Stable releases use `vX.Y.Z`. Signing steps use the GitHub Actions secret `TAURI_SIGNING_PRIVATE_KEY` and, for an encrypted key, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 4. Follow the tag workflow. It checks the 14 nonempty build assets, generates `latest.json` and verifies four updater signatures against the embedded public key. It creates or resumes a draft and publishes only after all **15 assets** match. It refuses to overwrite a published release.
-5. Check the public release with `gh release view v0.11.0 --json isDraft,isPrerelease,assets,url`. Verify the [stable manifest](https://github.com/creamtea47/codex-usage-bar/releases/latest/download/latest.json) has the released version and all four platform entries. Use a new patch version for fixes after publication.
+5. Check the public release with `gh release view v0.12.0 --json isDraft,isPrerelease,assets,url`. Verify the [stable manifest](https://github.com/creamtea47/codex-usage-bar/releases/latest/download/latest.json) has the released version and all four platform entries. Use a new patch version for fixes after publication.
 
 | Assets for x64 and arm64 | Count |
 |---|---:|

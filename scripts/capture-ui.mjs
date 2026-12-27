@@ -3,7 +3,7 @@ import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 import { fileURLToPath, URL } from 'node:url';
 import { resolve } from 'node:path';
-import { mkdir } from 'node:fs/promises';
+import { copyFile, mkdir } from 'node:fs/promises';
 import { strict as assert } from 'node:assert';
 
 const folder = resolve(process.argv[2] ?? 'artifacts/screenshots');
@@ -91,11 +91,18 @@ try {
     assert.equal(await nav.count(), sections.length);
     const content = page.locator('main > section').last();
     for (const [idx, name] of sections.entries()) {
-      const width = name === 'trends' ? 1020 : 850;
+      const width = name === 'trends' ? 800 : 850;
+      if (name === 'trends') {
+        await page.clock.setFixedTime(new Date('2026-12-27T21:24:00+08:00'));
+        await page.goto(origin + '/?window=settings&lang=' + lang + '&theme=dark&preview');
+      }
       await page.setViewportSize({ width, height: 560 });
       await nav.nth(idx).click();
       await page.locator('nav [aria-current="page"]').waitFor();
-      if (name === 'trends') await page.locator('.recharts-surface').first().waitFor();
+      if (name === 'trends') {
+        await page.locator('.recharts-surface').first().waitFor();
+        await page.getByText(lang === 'zh' ? '当前周期' : 'Current', { exact: true }).waitFor();
+      }
       if (name === 'accounts-credits')
         await page
           .getByText(/2026.12.15|12.15.2026/)
@@ -107,6 +114,15 @@ try {
       await page.setViewportSize({ width, height });
       await content.evaluate((el) => (el.scrollTop = 0));
       await capture(name);
+      if (name === 'trends') {
+        await page.getByRole('button', { name: lang === 'zh' ? '预测依据' : 'Forecast details' }).click();
+        const basis = page.getByRole('region', { name: lang === 'zh' ? '预测依据' : 'Forecast details' });
+        await basis.waitFor();
+        await page.setViewportSize({ width, height: await content.evaluate((el) => el.scrollHeight) });
+        await capture('trends-forecast');
+        await page.keyboard.press('Escape');
+        await basis.waitFor({ state: 'hidden' });
+      }
       await page.setViewportSize({ width: 620, height: 420 });
       // Recharts schedules responsive layout in a ResizeObserver after viewport changes.
       await page
@@ -117,9 +133,49 @@ try {
       const overflow = await content.evaluate((el) => el.scrollWidth - el.clientWidth);
       if (overflow > 1) errors.push(name + ' overflows narrow window by ' + overflow);
     }
+    await page.setViewportSize({ width: 760, height: 560 });
+    await nav.first().click();
+    const details = page.getByRole('button', { name: /账号详情|Account details/ });
+    await details.click();
+    await page.getByRole('tabpanel').waitFor();
+    await page.setViewportSize({ width: 760, height: await content.evaluate((el) => el.scrollHeight) });
+    await content.evaluate((el) => (el.scrollTop = 0));
+    await capture('accounts-details');
+    const files = page.getByRole('tab', { name: lang === 'zh' ? '认证与文件' : 'Sign-in & files' });
+    await files.click();
+    await page.getByRole('button', { name: lang === 'zh' ? 'Codex 登录来源' : 'Codex login source' }).click();
+    await page.setViewportSize({ width: 760, height: await content.evaluate((el) => el.scrollHeight) });
+    await content.evaluate((el) => (el.scrollTop = 0));
+    await capture('accounts-files');
+    await page.setViewportSize({ width: 620, height: 420 });
+    assert(await content.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    await page.goto(origin + '/?window=settings&lang=' + lang + '&multi&preview#accounts');
+    await details.nth(1).click();
+    await page.getByRole('tabpanel').waitFor();
+    for (const width of [620, 1220]) {
+      await page.setViewportSize({ width, height: 620 });
+      const cards = page.getByRole('article');
+      assert.equal(await cards.count(), 2);
+      assert(
+        await cards.evaluateAll((elements) => elements.every((el) => el.scrollWidth <= el.clientWidth + 1)),
+        lang + ' account overflow ' + width,
+      );
+    }
     await page.close();
   }
   assert.deepEqual(errors, []);
+  // Keep links in earlier READMEs working without touching IMG during previews.
+  if (folder === resolve('docs/images')) {
+    await mkdir(resolve('IMG'), { recursive: true });
+    for (const [index, name] of [
+      'dashboard-light-zh',
+      'compact-main-zh',
+      'dashboard-light-en',
+      'compact-main-en',
+    ].entries()) {
+      await copyFile(resolve(folder, name + '.png'), resolve('IMG', index + 1 + '.png'));
+    }
+  }
 } finally {
   await browser?.close();
   await server.close();

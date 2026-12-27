@@ -1,4 +1,4 @@
-# CodexUsageBar v0.11.0 工程架构
+# CodexUsageBar v0.12.0 工程架构
 
 [使用与开发指南](guide-zh.md) · [English guide](guide.md) · [IPC 参考](ipc.md) · [截图指南](screenshots.md)
 
@@ -10,8 +10,8 @@
 
 | `src/` 下的目录 | 主要职责 |
 |---|---|
-| `features/accounts/` | `accountsApi.ts` 封装命令，`accountStore.ts` 管理账号快照和订阅，`accountActions.ts` 写入后重读。两个窗口复用 `AccountSelector.tsx`。 |
-| `features/usage/`、`features/history/` | 额度、建议值和预测展示，历史查询、图表数据转换、区间选择和周期明细。 |
+| `features/accounts/` | `accountsApi.ts` 封装命令，`accountStore.ts` 管理账号快照和订阅，`accountActions.ts` 写入后重读。`LoginSource.tsx` 核对本地登录，`AccountCard.tsx` 组合额度、订阅与操作，`AccountDetailsPanel.tsx` 分组展示资料。两个窗口复用 `AccountSelector.tsx`。 |
+| `features/usage/`、`features/history/` | `AccountQuota` 和 `SeriesSummary` 复用 `usage/ForecastMetric.tsx` 与 `forecastPresentation.ts`。历史模块负责查询、图表数据转换、区间选择和周期明细。 |
 | `features/settings/`、`features/notifications/` | 设置面板、提醒规则、权限和测试通知。 |
 | `features/updates/` | 版本检查、安装确认和进度。 |
 | `contracts/`、`platform/`、`shared/` | 分别定义传输类型、适配原生 SDK、提供主题、格式化及中英文资源。 |
@@ -34,6 +34,10 @@ React 19 与 TypeScript 负责视图和状态，Material UI 提供控件，i18ne
 | `app/updates.rs`、`infra/app_update.rs` | 定时检查公开清单，用户确认后下载并验证更新包签名。 |
 
 ## 刷新与通知
+
+账号页进入或恢复焦点时，通过 `get_accounts` 重读账号快照和磁盘登录来源。卡片的“刷新用量”把该卡的 `accountId` 传给仅对设置窗口开放的 `refresh_account_usage`。Rust 先用 `AccountHub::resolve` 取得对应运行状态，再沿用 `refresh_and_emit` 的去重、通知及事件流程。调用完成后前端重读快照。
+
+耗尽时间由 Rust 根据本周期的历史样本估算。前端用本地时钟更新剩余时长和今天、明天的日期文案。时钟按分钟更新并在页面重新可见或窗口获得焦点时校准。展开预测依据直接使用已有样本统计。
 
 1. 账号选择只决定显示对象。请求绑定发起时的账号。已移除账号、过期网络请求和被新快照替代的结果不能覆盖当前视图。没有账号时主卡返回未登录状态。
 2. 同账号的并发刷新复用正在执行的结果，只有提交者发布事件。正常刷新使用用户间隔，失败后按 1、3、5、10、30 分钟退避，成功时恢复。暂停监测会清除排期。暂停账号的手动读取不影响全局断开和恢复事件。断线通知按实际截止时间计算剩余分秒。

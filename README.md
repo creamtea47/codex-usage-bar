@@ -2,7 +2,7 @@
 
 # CodexUsageBar
 
-**Track Codex quota from your desktop or tray and get a reminder before reset credits expire.**
+**Check your Codex quota from the desktop or tray and see how long it may last.**
 
 A compact widget for Windows and macOS with multiple accounts, usage trends and quota alerts.
 
@@ -29,7 +29,7 @@ Weekly limit · 93% remaining · Target ≥ 71% · resets 2026/12/18
 
 Targets follow the local clock. Actual balances update on successful refreshes. A five-hour reset on a different day includes the date. If the cycle timing is unavailable, the target stays hidden. The tray keeps working while the windows are hidden or released in lightweight mode.
 
-[What’s new in v0.11.0](docs/releases/v0.11.0.md) · [Tray menu screenshot](docs/images/tray-en.png)
+[What’s new in v0.12.0](docs/releases/v0.12.0.md) · [Tray menu screenshot](docs/images/tray-en.png)
 
 ## Quick start
 
@@ -43,7 +43,7 @@ Targets follow the local clock. Actual balances update on successful refreshes. 
    | Apple silicon Mac (macOS 11+) | `CodexUsageBar-macos-arm64.dmg` |
 
 2. Windows installs for the current user. On macOS, open the DMG and drag the app to Applications. The macOS packages have not been notarized by Apple.
-3. At first launch the app looks for an existing Codex login. You can also sign in through your browser or import files in **Settings → Accounts**. The widget refreshes every minute by default. Use the refresh button to check immediately.
+3. At first launch the app looks for an existing Codex login. You can also sign in through your browser or import files in **Settings → Accounts**. The widget refreshes every minute by default. Use the widget’s refresh button or choose **Refresh usage** on an account card.
 4. In **Settings → Startup**, choose whether to start at login, launch silently or minimize to the tray on close. Click the tray icon to reopen the widget.
 
 The app checks for updates and asks before downloading and installing. Versions v0.2.5 and earlier require one manual upgrade.
@@ -61,8 +61,15 @@ Alerts depend on the running app, successful refreshes and OS permissions. Sleep
 
 ## Accounts and trends
 
-- **Accounts** lets you label accounts, pause monitoring individually, and inspect subscriptions, credits held, usable credits and expiry dates. Switching the account in view leaves the Codex login alone.
-- **Trends** records quota percentages locally per account on successful refreshes by default. Choose a window and range, then select two points to measure consumption across resets. Today’s consumption starts at local midnight and can exceed 100% across resets. With enough samples, a local forecast estimates whether the quota will last. You can pause collection or clear the current account’s history.
+Open **Settings → Accounts** to see the balance and estimated time left for each limit. **Refresh usage** checks just that account, even when monitoring is paused. Open **…** to edit a note, apply the account to Codex or remove it. Switching the account in view leaves the Codex login alone.
+
+In **Settings → Trends**, **Estimated time left** shows how long the quota may last, with the estimated exhaustion time underneath. Select ⓘ to see the sample count, observation period, consumption and how far ahead of reset the quota may run out.
+
+| Accounts and subscription | Trends with forecast details |
+| --- | --- |
+| [![Account card and profile](docs/images/accounts-details-en.png)](docs/images/accounts-details-en.png) | [![Estimated time left of 2 h 51 m](docs/images/trends-forecast-en.png)](docs/images/trends-forecast-en.png) |
+
+Trends records balances locally by account by default. Select two points on the chart to measure consumption across resets. Today’s consumption starts at local midnight and can exceed 100% across resets. Open **Local history** to pause collection or clear the current account’s history.
 
 ## Screenshots
 
@@ -72,7 +79,7 @@ Alerts depend on the running app, successful refreshes and OS permissions. Sleep
 
 ![Reset-credit lead time, recurrence and quiet hours](docs/images/notifications-en.png)
 
-[Accounts](docs/images/accounts-credits-en.png) · [Retry countdown](docs/images/retry-en.png) · [Usage trends](docs/images/trends-en.png) · [Full bilingual gallery and capture instructions](docs/screenshots.md)
+[Quota windows and reset credits](docs/images/accounts-credits-en.png) · [Sign-in and files](docs/images/accounts-files-en.png) · [Retry countdown](docs/images/retry-en.png) · [Usage trends](docs/images/trends-en.png) · [Full bilingual gallery and capture instructions](docs/screenshots.md)
 
 The screenshots use synthetic data and example settings.
 

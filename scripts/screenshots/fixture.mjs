@@ -8,54 +8,87 @@ const failed = options.has('offline');
 const label = options.get('window');
 const time = (seconds) => new Date(Date.now() + seconds * 1000).toISOString();
 const day = 86400;
-const email = 'demo@example.com';
+const preview = options.has('preview');
+const email = preview ? 'lin@example.com' : 'demo@example.com';
 const credits = { balance: '5.75', hasCredits: true, unlimited: false };
 const forecast = {
-  status: 'lastsUntilReset',
-  sampleCount: 25,
+  status: 'exhaustsBeforeReset',
+  sampleCount: 73,
   observedSpanSeconds: 21600,
-  consumedPercent: 2,
-  exhaustsAt: null,
+  consumedPercent: 35,
+  exhaustsAt: time(171 * 60),
 };
-const quotaWindows = [
-  {
-    id: 'short',
-    windowSeconds: 18000,
-    fallbackLabel: 'fiveHour',
-    remainingPercent: 68,
-    resetAfterSeconds: 10800,
-  },
-  {
-    id: 'long',
-    windowSeconds: 7 * day,
-    fallbackLabel: 'weekly',
-    remainingPercent: 93,
-    resetAfterSeconds: 5 * day,
-  },
-].map((q) => ({
+const weeklyReset = 6 * day + 10 * 3600 + 39 * 60;
+const quotaWindows = (
+  preview
+    ? [
+        {
+          id: 'long',
+          windowSeconds: 7 * day,
+          fallbackLabel: 'weekly',
+          remainingPercent: 17,
+          resetAfterSeconds: weeklyReset,
+        },
+      ]
+    : [
+        {
+          id: 'short',
+          windowSeconds: 18000,
+          fallbackLabel: 'fiveHour',
+          remainingPercent: 68,
+          resetAfterSeconds: 10800,
+        },
+        {
+          id: 'long',
+          windowSeconds: 7 * day,
+          fallbackLabel: 'weekly',
+          remainingPercent: 93,
+          resetAfterSeconds: 5 * day,
+        },
+      ]
+).map((q) => ({
   ...q,
   label: null,
   usedPercent: 100 - q.remainingPercent,
   startAt: time(q.resetAfterSeconds - q.windowSeconds),
   resetAt: time(q.resetAfterSeconds),
   showPaceMarker: true,
-  forecast: null,
+  forecast:
+    label === 'main'
+      ? null
+      : preview
+        ? forecast
+        : q.id === 'short'
+          ? {
+              status: 'lastsUntilReset',
+              exhaustsAt: null,
+              sampleCount: 25,
+              observedSpanSeconds: 7200,
+              consumedPercent: 32,
+            }
+          : {
+              status: 'stable',
+              exhaustsAt: null,
+              sampleCount: 73,
+              observedSpanSeconds: 21600,
+              consumedPercent: 1,
+            },
 }));
 const dashboard = {
   accountId: 'demo',
   status: failed ? 'stale' : 'ready',
   message: failed ? 'network' : null,
-  refreshedAt: time(failed ? -120 : -2),
+  refreshedAt: time(failed ? -120 : preview ? 0 : -2),
   nextRefreshAt: time(failed ? 30 : 58),
   accountEmailMasked: 'd***@example.com',
-  planLabel: 'plus',
+  planLabel: preview ? 'prolite' : 'plus',
   quotaWindows,
   extraCredits: options.has('extra') ? credits : null,
 };
 const examplePath = '/Users/demo/.codex/auth.json';
 const account = {
   id: 'demo',
-  label: zh ? '工作账号' : 'Work',
+  label: preview ? email : zh ? '工作账号' : 'Work',
   enabled: true,
   boundToCodex: true,
   authStatus: 'ready',
@@ -64,22 +97,23 @@ const account = {
   dashboard,
   details: {
     email,
-    name: null,
-    loginProvider: 'ChatGPT',
-    userId: null,
-    accountId: null,
-    planType: 'plus',
+    name: 'Lin',
+    loginProvider: 'apple',
+    userId: 'user-example0000000000000000007890',
+    accountId: 'demo-1234-5678-90ab-000000000000',
+    planType: dashboard.planLabel,
     identitySource: 'usage',
     planSource: 'usage',
     credentialObservedAt: time(-600),
-    usageObservedAt: time(-2),
+    usageObservedAt: dashboard.refreshedAt,
     subscriptionStartedAt: time(-7 * day),
-    subscriptionEndsAt: time(23 * day),
-    subscriptionCheckedAt: time(-600),
-    managedAuthPath: examplePath,
-    resetCredits: { available: 2, applicable: 1 },
-    extraCredits: credits,
-    models: [],
+    subscriptionEndsAt: time(preview ? 5 * day + 3 * 3600 : 23 * day),
+    subscriptionCheckedAt: time(preview ? -8 * day : -600),
+    managedAuthPath:
+      '/Users/demo/Library/Application Support/com.creamtea47.codexusagebar/accounts/example/auth.json',
+    resetCredits: preview ? { available: 0, applicable: 0 } : { available: 2, applicable: 1 },
+    extraCredits: preview ? { hasCredits: false, unlimited: false, balance: '0' } : credits,
+    models: [{ id: 'example-model', available: true, availableAt: null }],
   },
 };
 const settings = {
@@ -91,12 +125,80 @@ const settings = {
   notifications: { ...defaultSettings.notifications, enabled: true, quietHoursEnabled: true },
 };
 
-const points = Array.from({ length: 97 }, (_, i) => ({
-  sampledAt: time((i - 96) * 900),
-  remainingPercent: 97 - [12, 57, 78, 93].filter((step) => i >= step).length,
-  suggestedRemainingPercent: Math.round(((6 - i / 96) / 7) * 100),
-  breakBefore: false,
-}));
+// One weekly reset and two cycles. All samples and identifiers are fictitious.
+const resetIndex = 128;
+const levels = [
+  [0, 49],
+  [23, 46],
+  [40, 31],
+  [78, 24],
+  [99, 12],
+  [110, 0],
+  [127, 0],
+  [128, 100],
+  [166, 99],
+  [190, 78],
+  [205, 74],
+  [216, 52],
+  [233, 42],
+  [251, 38],
+  [268, 21],
+  [288, 17],
+];
+const points = Array.from({ length: 289 }, (_, i) => {
+  const next = levels.findIndex(([index]) => index >= i);
+  const [a, low] = levels[Math.max(0, next - 1)];
+  const [b, high] = levels[next];
+  const progress = (i - a) / Math.max(1, b - a);
+  const remainingPercent = Math.round(
+    low + (high - low) * (progress - Math.sin(progress * Math.PI * 2) * 0.07),
+  );
+  const offset = (i - 288) * 300;
+  return {
+    sampledAt: time(offset),
+    remainingPercent,
+    suggestedRemainingPercent: Math.round(
+      (100 * ((i < resetIndex ? 0 : 7 * day) + weeklyReset - 7 * day - offset)) / (7 * day),
+    ),
+    breakBefore: i === resetIndex,
+  };
+});
+const cycles = [
+  {
+    cycleId: 'weekly-demo',
+    startAt: points[resetIndex].sampledAt,
+    endAt: time(0),
+    resetAt: time(weeklyReset),
+    firstRemainingPercent: 100,
+    lastRemainingPercent: 17,
+    consumedPercent: 83,
+    durationSeconds: (288 - resetIndex) * 300,
+    sampleCount: 289 - resetIndex,
+    partial: false,
+    outsideChartRange: false,
+    current: true,
+    firstExhaustedAt: null,
+    bucketSeconds: 0,
+    forecast,
+  },
+  {
+    cycleId: 'previous-demo',
+    startAt: time(-2 * day),
+    endAt: points[resetIndex - 1].sampledAt,
+    resetAt: time(weeklyReset - 7 * day),
+    firstRemainingPercent: 100,
+    lastRemainingPercent: 0,
+    consumedPercent: 100,
+    durationSeconds: 2 * day + (resetIndex - 1 - 288) * 300,
+    sampleCount: 288 + resetIndex,
+    partial: false,
+    outsideChartRange: true,
+    current: false,
+    firstExhaustedAt: points[110].sampledAt,
+    bucketSeconds: 0,
+    forecast: null,
+  },
+];
 function history(request) {
   return {
     request,
@@ -117,9 +219,9 @@ function history(request) {
         windowId: 'long',
         windowSeconds: 7 * day,
         fallbackLabel: 'weekly',
-        currentRemainingPercent: 93,
-        todayConsumedPercent: 3,
-        currentResetAt: time(5 * day),
+        currentRemainingPercent: 17,
+        todayConsumedPercent: 83 + points[32].remainingPercent,
+        currentResetAt: time(weeklyReset),
         forecast,
         points,
       },
@@ -144,14 +246,28 @@ export async function invoke(command, args) {
     case 'get_accounts':
       return {
         selectedId: account.id,
-        accounts: [account],
+        accounts: options.has('multi')
+          ? [
+              account,
+              {
+                ...account,
+                id: 'other',
+                enabled: false,
+                label: 'Project',
+                details: {
+                  ...account.details,
+                  email: 'very-long-synthetic-address-for-layout-check@example.com',
+                },
+              },
+            ]
+          : [account],
         codexLogin: {
           path: examplePath,
           storage: 'file',
           status: 'matched',
           matchedAccountId: account.id,
           email,
-          checkedAt: time(-2),
+          checkedAt: time(0),
           bindingMatches: true,
         },
       };
@@ -161,7 +277,7 @@ export async function invoke(command, args) {
       return {
         accountId: 'demo',
         status: 'ready',
-        checkedAt: time(-2),
+        checkedAt: time(0),
         fetchedAt: time(-2),
         errorCode: null,
         credits: [2, 6].map((days) => ({
@@ -186,25 +302,8 @@ export async function invoke(command, args) {
     case 'get_usage_history':
       return history(args.request);
     case 'get_usage_analytics':
-      return [
-        {
-          cycleId: 'weekly-demo',
-          startAt: time(-2 * day),
-          endAt: time(0),
-          resetAt: time(5 * day),
-          firstRemainingPercent: 100,
-          lastRemainingPercent: 93,
-          consumedPercent: 7,
-          durationSeconds: 2 * day,
-          sampleCount: 193,
-          partial: false,
-          outsideChartRange: true,
-          current: true,
-          firstExhaustedAt: null,
-          bucketSeconds: 0,
-          forecast,
-        },
-      ];
+      if (args.request.kind === 'cycles') return cycles;
+      throw new Error('Unexpected analytics request');
     default:
       throw new Error('Unexpected IPC: ' + command);
   }

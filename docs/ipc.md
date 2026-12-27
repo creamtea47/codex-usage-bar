@@ -1,8 +1,8 @@
-# CodexUsageBar v0.11.0 桌面 IPC 参考
+# CodexUsageBar v0.12.0 桌面 IPC 参考
 
 [工程架构](architecture.md) · [使用指南](guide-zh.md) · [English guide](guide.md)
 
-[命令注册表](../src-tauri/src/app/bootstrap.rs)包含 32 个命令。表中列出前端传入的参数名和简写的 Rust 类型。窗口、应用句柄及进程状态由 Tauri 注入。调用方从 Promise 获取成功值或错误。Rust 在 [ipc/access.rs](../src-tauri/src/ipc/access.rs) 校验窗口标签，插件权限由 [capabilities](../src-tauri/capabilities/) 限定。
+[命令注册表](../src-tauri/src/app/bootstrap.rs)包含 33 个命令。表中列出前端传入的参数名和简写的 Rust 类型。窗口、应用句柄及进程状态由 Tauri 注入。调用方从 Promise 获取成功值或错误。Rust 在 [ipc/access.rs](../src-tauri/src/ipc/access.rs) 校验窗口标签，插件权限由 [capabilities](../src-tauri/capabilities/) 限定。
 
 ## 命令
 
@@ -29,6 +29,7 @@
 | `login_and_import` | — | `Result<(),String>` | settings |
 | `mark_main_size_manual` | — | `Result<(),String>` | main |
 | `open_settings_window` | `section: Option<String>` | `Result<(),String>` | main |
+| `refresh_account_usage` | `accountId: String` | `Result<bool,String>` | settings |
 | `refresh_dashboard` | `accountId: Option<String>` | `Result<DashboardSnapshot,String>` | main |
 | `remove_account` | `accountId: String` | `Result<(),String>` | settings |
 | `report_settings_ui_fault` | `faultCode: SettingsUiFaultCode` | `Result<(),String>` | settings |
@@ -57,6 +58,7 @@
 ## 账号和窗口
 
 - `get_accounts` 和 `select_account` 按调用窗口裁剪响应。`main` 不接收完整账号资料 `details` 及登录文件来源 `codexLogin`。`login_and_import` 在 Rust 中启动系统浏览器登录，前端无需传入凭证或回调地址。`apply_codex_account` 和 `restore_codex_account` 仅支持 Windows 文件凭证存储。
+- `refresh_account_usage` 要求显式指定托管账号，找不到时返回 `accountMissing`。设置窗口仅接收布尔结果，随后通过 `get_accounts` 读取更新后的快照。刷新保留当前选择及监测状态，暂停监测的账号也可手动查询。主卡继续使用 `refresh_dashboard`。
 - `update_account` 只接收账号标识 `id`、备注 `label` 和监测开关 `enabled`。
 - 可选 `accountId` 缺省时解析当前选择，显式传入已移除账号会返回 `accountMissing`。无账号时，主卡读取和刷新返回未登录快照。查询和清除历史需要有效账号。切换账号后，前端丢弃先前账号的过期响应。
 - `open_settings_window` 的 `section` 可省略，指定时仅接受 `"about"` 和 `"accounts"`。创建窗口时通过 `#about` 或 `#accounts` 定位，已有窗口通过 `settings-navigate` 导航。主卡无账号时可直接打开账号管理。
