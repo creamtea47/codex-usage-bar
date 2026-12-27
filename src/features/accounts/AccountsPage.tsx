@@ -2,108 +2,28 @@ import {
   Alert,
   Box,
   Button,
-  Chip,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
   Grid,
   IconButton,
-  Paper,
   Stack,
   Tooltip,
   Typography,
 } from '@mui/material';
 import FileUploadOutlinedIcon from '@mui/icons-material/FileUploadOutlined';
 import RestoreRoundedIcon from '@mui/icons-material/RestoreRounded';
-import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { accountActions } from './accountActions';
 import { useAccounts, refreshAccounts } from './accountStore';
 import { accountError } from './accountError';
-import type { Account, CodexLoginSource } from '@/contracts/accounts';
-import { formatDateTime } from '@/shared/format';
 import { useForecastClock } from '@/features/usage/forecastPresentation';
 
-import { accountTitle } from './accountPresentation';
+import { LoginSource } from './LoginSource';
 import { AccountLookupStatus } from './AccountLookupStatus';
 import { AccountCard } from './AccountCard';
-import { CopyButton } from './CopyButton';
-function LoginSource({ source, accounts }: { source?: CodexLoginSource; accounts: Account[] }) {
-  const { t, i18n } = useTranslation();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
-  const matched = accounts.find((a) => a.id === source?.matchedAccountId);
-  const labels = {
-    matched: 'feature.accountUi.sourceMatched',
-    unmanaged: 'feature.accountUi.sourceUnmanaged',
-    missing: 'feature.accountUi.sourceMissing',
-    invalid: 'feature.accountUi.sourceInvalid',
-    unsupportedStore: 'feature.accountUi.sourceUnsupported',
-    unavailable: 'feature.accountUi.sourceUnavailable',
-  } as const;
-  return (
-    <Paper variant="outlined" sx={{ p: 2 }}>
-      <Stack spacing={0.75}>
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-          <Typography variant="subtitle2">{t('feature.accountUi.sourceTitle')}</Typography>
-          <Tooltip title={t('feature.accountUi.recheck')}>
-            <span>
-              <IconButton
-                size="small"
-                disabled={busy}
-                aria-label={t('feature.accountUi.recheck')}
-                onClick={() => {
-                  setBusy(true);
-                  setError(false);
-                  void refreshAccounts()
-                    .catch(() => setError(true))
-                    .finally(() => setBusy(false));
-                }}
-              >
-                <RefreshRoundedIcon fontSize="small" />
-              </IconButton>
-            </span>
-          </Tooltip>
-        </Stack>
-        <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
-          <Chip
-            size="small"
-            variant="outlined"
-            color={source?.status === 'matched' ? 'success' : 'default'}
-            label={t(labels[source?.status ?? 'unavailable'], { storage: source?.storage ?? '—' })}
-          />
-          {(matched || source?.email) && (
-            <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
-              {matched ? accountTitle(matched) : source?.email}
-            </Typography>
-          )}
-        </Stack>
-        {source?.path && (
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-            <Typography variant="body2" sx={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>
-              {source.path}
-            </Typography>
-            <CopyButton value={source.path} label={t('feature.accountUi.loginPath')} />
-          </Stack>
-        )}
-        {source?.bindingMatches === false && (
-          <Typography variant="caption" color="warning.main">
-            {t('feature.accountUi.bindingChanged')}
-          </Typography>
-        )}
-        <Typography variant="caption" color="text.secondary">
-          {t('feature.accountUi.sourceHint')}
-          {source
-            ? ` ${t('feature.accountUi.checked', { date: formatDateTime(source.checkedAt, i18n.language) })}`
-            : ''}
-        </Typography>
-        {error && <Alert severity="error">{t('feature.failed')}</Alert>}
-      </Stack>
-    </Paper>
-  );
-}
 
 export default function AccountsPage() {
   const { t } = useTranslation();
@@ -144,7 +64,12 @@ export default function AccountsPage() {
   };
   const [restore, setRestore] = useState(false);
   useEffect(() => {
-    void refreshAccounts().catch(() => {});
+    const recheck = () => {
+      if (!document.hidden) void refreshAccounts().catch(() => {});
+    };
+    recheck();
+    window.addEventListener('focus', recheck);
+    return () => window.removeEventListener('focus', recheck);
   }, []);
   return (
     <Stack spacing={2}>
@@ -217,10 +142,15 @@ export default function AccountsPage() {
       <Grid container spacing={2}>
         {loadState !== 'error' &&
           accounts.map((account) => (
-            <Grid key={account.id} size={{ xs: 12, lg: 6 }} sx={{ minWidth: 0 }}>
+            <Grid key={account.id} size={{ xs: 12, lg: accounts.length > 1 ? 6 : 12 }} sx={{ minWidth: 0 }}>
               <AccountCard
                 account={account}
                 selected={account.id === selectedId}
+                showContext={
+                  accounts.length > 1 ||
+                  selectedId !== account.id ||
+                  account.id !== codexLogin?.matchedAccountId
+                }
                 codexMatched={account.id === codexLogin?.matchedAccountId}
                 now={now}
               />

@@ -88,8 +88,16 @@ async fn account_runtimes_share_preferences_and_history_but_isolate_refresh_and_
     fs::write(&decoy, b"legacy child file").unwrap();
     assert_eq!(hub.ensure_runtimes().unwrap().len(), 2);
     assert!(hub.ensure_runtimes().unwrap().is_empty());
+    hub.store.select(&a).unwrap();
     let first = hub.resolve(Some(&a)).unwrap();
     let second = hub.resolve(Some(&b)).unwrap();
+    assert!(Arc::ptr_eq(&first, &hub.resolve(None).unwrap()));
+    assert!(!Arc::ptr_eq(&first, &second));
+    assert_eq!(
+        hub.resolve(Some("missing")).err().as_deref(),
+        Some("accountMissing")
+    );
+    assert_eq!(hub.store.selected_id().as_deref(), Some(a.as_str()));
     assert!(Arc::ptr_eq(&first.shared, &second.shared));
     assert!(Arc::ptr_eq(&hub.root.shared, &first.shared));
     first.stored_settings().preferences.lock_position = true;

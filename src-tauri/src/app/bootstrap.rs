@@ -162,6 +162,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             crate::ipc::accounts::get_accounts,
+            crate::ipc::accounts::refresh_account_usage,
             crate::ipc::accounts::select_account,
             crate::ipc::windows::enter_lightweight,
             crate::ipc::windows::get_lightweight_measurement,

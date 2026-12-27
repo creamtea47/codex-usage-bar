@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   select: vi.fn(),
   refresh: vi.fn(),
+  refreshUsage: vi.fn(),
   copy: vi.fn(),
   apply: vi.fn(),
   remove: vi.fn(),
@@ -29,6 +30,7 @@ vi.mock('./accountActions', () => ({
     onLoginFinished: vi.fn().mockResolvedValue(() => {}),
     loginPending: vi.fn().mockResolvedValue(false),
     update: mocks.update,
+    refreshUsage: mocks.refreshUsage,
     select: mocks.select,
     apply: mocks.apply,
     remove: mocks.remove,
@@ -152,7 +154,9 @@ describe('account cards', () => {
     expect(screen.getByRole('progressbar', { name: 'Weekly limit: 72%' })).toBeTruthy();
     expect(screen.getByText(/19 days remaining/)).toBeTruthy();
     expect(screen.queryByRole('textbox')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Edit note' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Account actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit note' }));
+    await screen.findByRole('textbox', { name: 'Account note' });
     fireEvent.change(screen.getByRole('textbox', { name: 'Account note' }), {
       target: { value: 'New note' },
     });
@@ -176,10 +180,15 @@ describe('account cards', () => {
     expect(screen.getByText('Last successful data')).toBeTruthy();
     expect(screen.queryByText('Access token expires')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Account details' }));
-    expect(await screen.findByText('Access token expires')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Copy User ID' }));
     await waitFor(() => expect(mocks.copy).toHaveBeenCalledWith(account.details!.userId));
     expect(screen.getByText('Google')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Sign-in & files' }));
+    expect(screen.getByText('Access token expires')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Managed auth.json' }));
+    await waitFor(() => expect(mocks.copy).toHaveBeenCalledWith(account.details!.managedAuthPath));
+    fireEvent.click(screen.getByRole('tab', { name: 'Model availability' }));
+    expect(screen.getByText('some-model')).toBeTruthy();
     expect(screen.queryByText('Viewing')).toBeNull();
   });
 
@@ -194,18 +203,98 @@ describe('account cards', () => {
     expect(screen.getByRole('article', { name: 'Legacy note' })).toBeTruthy();
     expect(screen.queryByText(/Subscription through/)).toBeNull();
     expect(screen.queryByText('Plus')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Account details' }));
+    expect(screen.queryByText('Name')).toBeNull();
+    expect(screen.getByText('Account note')).toBeTruthy();
   });
 
   it('distinguishes the viewed account from the file match and rechecks on page entry', async () => {
     mocks.data!.selectedId = 'other';
     render(<AccountsPage />);
     await waitFor(() => expect(mocks.refresh).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: 'Copy Codex auth.json' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Codex login source' }));
     expect(screen.getByText('C:\\qa\\codex\\auth.json')).toBeTruthy();
     const card = screen.getByRole('article', { name: account.details!.email! });
     expect(within(card).queryByText('Viewing')).toBeNull();
     expect(within(card).getByText('Codex login file')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Copy Codex auth.json' }));
     await waitFor(() => expect(mocks.copy).toHaveBeenCalledWith('C:\\qa\\codex\\auth.json'));
+  });
+
+  it('refreshes only the clicked account and keeps paused monitoring and selection intact', async () => {
+    const second = { ...account, id: 'second', enabled: false };
+    mocks.refreshUsage.mockResolvedValueOnce(true);
+    render(<AccountCard account={second} selected={false} codexMatched={false} now={now} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh usage' }));
+    expect(mocks.refreshUsage).toHaveBeenCalledWith('second');
+    expect(screen.getByRole('button', { name: 'Refreshing…' })).toHaveProperty('disabled', true);
+    await screen.findByRole('button', { name: 'Refresh usage' });
+    expect(screen.getByText('Background monitoring paused')).toBeTruthy();
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.select).not.toHaveBeenCalled();
+    expect(mocks.apply).not.toHaveBeenCalled();
+    mocks.refreshUsage.mockResolvedValueOnce(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh usage' }));
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      'Unable to read usage right now. Try again later.',
+    );
+  });
+
+  it('rechecks the login file on focus without requesting a usage refresh and keeps mismatch visible', async () => {
+    mocks.data!.codexLogin!.bindingMatches = false;
+    const view = render(<AccountsPage />);
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1));
+    fireEvent.focus(window);
+    expect(mocks.refresh).toHaveBeenCalledTimes(2);
+    expect(mocks.refreshUsage).not.toHaveBeenCalled();
+    expect(screen.getByText('The login file differs from the saved binding.')).toBeTruthy();
+    view.unmount();
+    fireEvent.focus(window);
+    expect(mocks.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it('hides zero balances from the summary, hides stale forecasts, and shows only reported model tabs', () => {
+    const copy = structuredClone(account);
+    copy.details!.models = [];
+    copy.details!.resetCredits = { available: 0, applicable: 0 };
+    copy.details!.extraCredits = { balance: '0.00', unlimited: false, hasCredits: false };
+    copy.dashboard.quotaWindows[0].forecast = {
+      status: 'exhaustsBeforeReset',
+      exhaustsAt: '2030-01-01T01:30:00Z',
+      sampleCount: 6,
+      observedSpanSeconds: 1800,
+      consumedPercent: 10,
+    };
+    const view = render(<AccountCard account={copy} selected codexMatched now={now} />);
+    expect(screen.getByText('Estimated time left')).toBeTruthy();
+    expect(screen.queryByText(/Extra credits/)).toBeNull();
+    expect(screen.queryByText(/0 reset credits/)).toBeNull();
+    expect(mocks.resetCredits).not.toHaveBeenCalled();
+    view.rerender(
+      <AccountCard
+        account={{ ...copy, dashboard: { ...copy.dashboard, status: 'stale' } }}
+        selected
+        codexMatched
+        now={now}
+      />,
+    );
+    expect(screen.queryByText('Estimated time left')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Account details' }));
+    expect(screen.getByText('0.00')).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: 'Model availability' })).toBeNull();
+  });
+
+  it('keeps destructive commands behind their confirmation dialog', async () => {
+    render(<AccountCard account={account} selected codexMatched now={now} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Account actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Remove credentials/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(mocks.remove).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith(account.id));
+    expect(mocks.apply).not.toHaveBeenCalled();
   });
 
   it('uses full identity in sidebar but keeps main selector on its previous label', async () => {

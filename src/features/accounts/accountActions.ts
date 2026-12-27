@@ -10,6 +10,7 @@ async function reloadAfter<T>(operation: Promise<T>) {
 
 export const accountActions = {
   ...accountsApi,
+  refreshUsage: (id: string) => reloadAfter(accountsApi.refreshUsage(id)),
   select: (id: string) => reloadAfter(accountsApi.select(id)),
   import: () => reloadAfter(accountsApi.import()),
   update: (config: AccountConfig) => reloadAfter(accountsApi.update(config)),

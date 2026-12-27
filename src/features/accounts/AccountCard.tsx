@@ -1,16 +1,10 @@
-import { ExtraCreditBalance } from '@/features/usage/ExtraCreditBalance';
-import { ResetCreditBadge } from '@/features/usage/ResetCreditBadge';
 import {
   Alert,
   Avatar,
   Box,
   Button,
   Card,
-  CardActions,
-  CardContent,
-  CardHeader,
   Chip,
-  Collapse,
   Dialog,
   DialogActions,
   DialogContent,
@@ -18,7 +12,9 @@ import {
   Divider,
   FormControlLabel,
   IconButton,
-  LinearProgress,
+  ListItemIcon,
+  Menu,
+  MenuItem,
   Stack,
   Switch,
   TextField,
@@ -29,80 +25,101 @@ import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import ComputerOutlinedIcon from '@mui/icons-material/ComputerOutlined';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
-import ExpandLessRoundedIcon from '@mui/icons-material/ExpandLessRounded';
 import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlined';
-import { useState } from 'react';
+import MoreHorizRoundedIcon from '@mui/icons-material/MoreHorizRounded';
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
+import AccessTimeRoundedIcon from '@mui/icons-material/AccessTimeRounded';
+import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import type { Account } from '@/contracts/accounts';
+import { ExtraCreditBalance } from '@/features/usage/ExtraCreditBalance';
+import { ResetCreditBadge } from '@/features/usage/ResetCreditBadge';
+import { formatDateTime, planLabel } from '@/shared/format';
 import { accountActions } from './accountActions';
 import { accountError } from './accountError';
-import type { Account } from '@/contracts/accounts';
-import { formatDateTime, formatDuration, planLabel, resetCountdownSeconds } from '@/shared/format';
-import { minuteDuration } from '@/features/usage/forecastPresentation';
-
 import { accountTitle, accountNote, recordDate } from './accountPresentation';
+import { AccountDetailsPanel } from './AccountDetailsPanel';
+import { AccountQuota } from './AccountQuota';
 
-import { CopyButton } from './CopyButton';
-function DetailRow({
-  label,
-  value,
-  copy = false,
-  shorten = false,
-}: {
-  label: string;
-  value?: string | null;
-  copy?: boolean;
-  shorten?: boolean;
-}) {
-  if (!value) return null;
-  const display = shorten && value.length > 22 ? `${value.slice(0, 12)}…${value.slice(-6)}` : value;
+function Subscription({ details, now }: { details: Account['details']; now: number }) {
+  const { t, i18n } = useTranslation();
+  const end = Date.parse(details?.subscriptionEndsAt ?? '');
+  if (!details || !Number.isFinite(end)) return null;
+  const checked = details.subscriptionCheckedAt;
+  const pending = end <= now;
+  const checkedLabel = checked
+    ? t('feature.accountUi.subscriptionChecked', { date: recordDate(checked, i18n.language) })
+    : t('feature.accountUi.subscriptionUnchecked');
   return (
-    <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0 }}>
-      <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>
-        {label}
-      </Typography>
-      <Tooltip title={value}>
-        <Typography
-          variant="body2"
-          sx={{ flex: 1, minWidth: 0, textAlign: 'right', overflowWrap: 'anywhere' }}
-        >
-          {display}
-        </Typography>
-      </Tooltip>
-      {copy && <CopyButton value={value} label={label} />}
+    <Stack direction="row" spacing={1.1} sx={{ alignItems: 'flex-start' }}>
+      <EventAvailableOutlinedIcon fontSize="small" color={pending ? 'warning' : 'action'} />
+      <Stack spacing={0.5}>
+        <Stack direction="row" sx={{ gap: '3px 12px', alignItems: 'baseline', flexWrap: 'wrap' }}>
+          <Typography variant="body2">{t('feature.accountUi.subscription')}</Typography>
+          <Typography variant="body2" sx={{ fontWeight: 650 }}>
+            {recordDate(details.subscriptionEndsAt, i18n.language)}
+          </Typography>
+          <Typography variant="body2" color={pending ? 'warning.main' : 'text.secondary'}>
+            {pending
+              ? t('feature.accountUi.verifySubscription')
+              : t('feature.accountUi.daysRemaining', { count: Math.ceil((end - now) / 86400000) })}
+          </Typography>
+        </Stack>
+        <Tooltip title={checkedLabel + ' · ' + t('feature.accountUi.subscriptionHint')} describeChild>
+          <Typography
+            variant="caption"
+            tabIndex={0}
+            color="text.secondary"
+            sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.6, alignSelf: 'flex-start' }}
+          >
+            {checked
+              ? t('feature.accountUi.credentialDate', { date: formatDateTime(checked, i18n.language) })
+              : checkedLabel}
+            <InfoOutlinedIcon sx={{ fontSize: 14 }} />
+          </Typography>
+        </Tooltip>
+      </Stack>
     </Stack>
   );
 }
 
-export function AccountCard({
-  account,
-  selected,
-  codexMatched,
-  now,
-}: {
+interface Props {
   account: Account;
   selected: boolean;
   codexMatched: boolean;
+  showContext?: boolean;
   now: number;
-}) {
-  const { t, i18n: locale } = useTranslation();
+}
+
+export function AccountCard({ account, selected, codexMatched, showContext = true, now }: Props) {
+  const { t, i18n } = useTranslation();
+  const panelId = useId();
+  const [menu, setMenu] = useState<HTMLButtonElement | null>(null);
   const [note, setNote] = useState(accountNote(account) ?? '');
   const [editing, setEditing] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [confirm, setConfirm] = useState<'apply' | 'remove' | null>(null);
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; failed: boolean } | null>(null);
-  const details = account.details;
+  const { details, dashboard } = account;
   const title = accountTitle(account);
-  const plan = planLabel(details?.planType ?? account.dashboard.planLabel);
-  const subheader = [details?.name !== title ? details?.name : null, accountNote(account)]
-    .filter(Boolean)
-    .join(' · ');
-  const subscriptionEnd = Date.parse(details?.subscriptionEndsAt ?? '');
-  const subscriptionPending = Number.isFinite(subscriptionEnd) && subscriptionEnd <= now;
-  const subscriptionDays = Math.max(0, Math.ceil((subscriptionEnd - now) / 86400000));
-  const stale =
-    account.dashboard.status === 'stale' ||
-    (account.dashboard.status === 'error' && !!details?.usageObservedAt);
+  const heading = accountNote(account) || details?.name || title;
+  const plan = planLabel(details?.planType ?? dashboard.planLabel);
+  const stale = dashboard.status === 'stale' || (dashboard.status === 'error' && !!details?.usageObservedAt);
+  const issue =
+    account.authStatus !== 'ready'
+      ? accountError(account.authStatus)
+      : dashboard.message
+        ? t(`dashboardError.${dashboard.message}`)
+        : null;
+  const extra = dashboard.extraCredits ?? details?.extraCredits;
+  const showExtra =
+    extra && (extra.unlimited || (extra.balance != null ? Number(extra.balance) !== 0 : extra.hasCredits));
+  const cards = details?.resetCredits;
+  const showSubscription = Number.isFinite(Date.parse(details?.subscriptionEndsAt ?? ''));
   const run = async (action: () => Promise<unknown>, success: string = t('feature.saved')) => {
     setBusy(true);
     setFeedback(null);
@@ -116,18 +133,17 @@ export function AccountCard({
       setConfirm(null);
     }
   };
-  const issue =
-    account.authStatus !== 'ready'
-      ? accountError(account.authStatus)
-      : account.dashboard.message
-        ? t(`dashboardError.${account.dashboard.message}`)
-        : null;
-  const providerLabels: Record<string, string> = {
-    google: 'Google',
-    apple: 'Apple',
-    microsoft: 'Microsoft',
-    auth0: 'OpenAI',
-    email: 'Email',
+  const refresh = async () => {
+    setRefreshing(true);
+    setFeedback(null);
+    try {
+      const updated = await accountActions.refreshUsage(account.id);
+      if (!updated) setFeedback({ text: t('dashboardError.generic'), failed: true });
+    } catch (error) {
+      setFeedback({ text: accountError(error), failed: true });
+    } finally {
+      setRefreshing(false);
+    }
   };
   return (
     <Card
@@ -135,58 +151,147 @@ export function AccountCard({
       component="article"
       aria-label={title}
       sx={{
-        height: '100%',
-        display: 'flex',
-        flexDirection: 'column',
+        containerType: 'inline-size',
         minWidth: 0,
-        borderColor: selected ? 'primary.main' : 'divider',
+        borderRadius: '14px',
+        borderColor: selected && showContext ? 'primary.main' : 'divider',
       }}
     >
-      <CardHeader
-        avatar={
-          <Avatar
-            sx={{ bgcolor: 'action.selected', color: 'primary.main', width: 34, height: 34, fontSize: 16 }}
-          >
-            {title[0]?.toUpperCase()}
-          </Avatar>
-        }
-        title={
-          <Tooltip title={title}>
-            <Typography variant="subtitle1" noWrap sx={{ fontWeight: 700 }}>
-              {title}
-            </Typography>
-          </Tooltip>
-        }
-        subheader={
-          subheader ? (
-            <Tooltip title={subheader}>
-              <Typography variant="body2" color="text.secondary" noWrap>
-                {subheader}
-              </Typography>
-            </Tooltip>
-          ) : undefined
-        }
-        action={
-          plan ? (
-            <Tooltip
-              title={`${plan} · ${details?.planSource === 'credentials' ? t('feature.accountUi.sourceCredentials') : t('feature.accountUi.sourceUsage')}`}
+      <Stack spacing={1.75} sx={{ px: 'clamp(14px, 3.5cqw, 22px)', py: 2 }}>
+        <Stack spacing={1}>
+          <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
+            <Avatar
+              sx={{
+                bgcolor: 'action.selected',
+                color: 'primary.main',
+                width: 38,
+                height: 38,
+                fontSize: 18,
+                fontWeight: 700,
+              }}
             >
-              <Chip label={plan} size="small" color="primary" variant="outlined" sx={{ maxWidth: 128 }} />
-            </Tooltip>
-          ) : undefined
-        }
-        slotProps={{ content: { sx: { minWidth: 0 } }, action: { sx: { alignSelf: 'center', m: 0 } } }}
-      />
-      <CardContent sx={{ pt: 0 }}>
-        <Stack spacing={1.5}>
-          {(selected || codexMatched || issue || stale) && (
+              {heading[0]?.toUpperCase()}
+            </Avatar>
+            <Box sx={{ minWidth: 0, flex: 1 }}>
+              <Stack direction="row" spacing={0.9} sx={{ alignItems: 'center' }}>
+                <Tooltip title={heading}>
+                  <Typography variant="subtitle1" noWrap sx={{ fontWeight: 700, fontSize: 17 }}>
+                    {heading}
+                  </Typography>
+                </Tooltip>
+                {plan && (
+                  <Tooltip
+                    title={
+                      plan +
+                      ' · ' +
+                      t(
+                        details?.planSource === 'credentials'
+                          ? 'feature.accountUi.sourceCredentials'
+                          : 'feature.accountUi.sourceUsage',
+                      )
+                    }
+                  >
+                    <Chip
+                      size="small"
+                      label={plan}
+                      color="primary"
+                      variant="outlined"
+                      sx={{ maxWidth: '50%', height: 21, fontSize: 12, borderRadius: '6px' }}
+                    />
+                  </Tooltip>
+                )}
+              </Stack>
+              {title !== heading && (
+                <Tooltip title={title}>
+                  <Typography variant="body2" color="text.secondary" noWrap>
+                    {title}
+                  </Typography>
+                </Tooltip>
+              )}
+            </Box>
+            <FormControlLabel
+              labelPlacement="start"
+              sx={{
+                m: 0,
+                gap: 0.4,
+                '@container (max-width: 416px)': { '& .MuiFormControlLabel-label': { display: 'none' } },
+              }}
+              slotProps={{ typography: { variant: 'body2' } }}
+              label={t('feature.accountUi.monitor')}
+              control={
+                <Switch
+                  checked={account.enabled}
+                  disabled={busy}
+                  slotProps={{ input: { 'aria-label': t('feature.accountUi.monitor') } }}
+                  onChange={(_, enabled) => void run(() => accountActions.update({ ...account, enabled }))}
+                />
+              }
+            />
+            <IconButton
+              size="small"
+              aria-label={t('feature.accountUi.actions')}
+              aria-haspopup="menu"
+              aria-expanded={!!menu}
+              disabled={busy}
+              onClick={(e) => setMenu(e.currentTarget)}
+            >
+              <MoreHorizRoundedIcon />
+            </IconButton>
+            <Menu
+              anchorEl={menu}
+              open={!!menu}
+              onClose={() => setMenu(null)}
+              anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+              transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+            >
+              <MenuItem
+                onClick={() => {
+                  setMenu(null);
+                  setNote(accountNote(account) ?? '');
+                  setEditing(true);
+                }}
+              >
+                <ListItemIcon>
+                  <EditOutlinedIcon fontSize="small" />
+                </ListItemIcon>
+                {t('feature.accountUi.editNote')}
+              </MenuItem>
+              <MenuItem
+                onClick={() => {
+                  setMenu(null);
+                  setConfirm('apply');
+                }}
+              >
+                <ListItemIcon>
+                  <ComputerOutlinedIcon fontSize="small" />
+                </ListItemIcon>
+                {t('feature.apply')}
+              </MenuItem>
+              <Divider />
+              <MenuItem
+                onClick={() => {
+                  setMenu(null);
+                  setConfirm('remove');
+                }}
+                sx={{ color: 'error.main' }}
+              >
+                <ListItemIcon>
+                  <DeleteOutlineRoundedIcon color="error" fontSize="small" />
+                </ListItemIcon>
+                {t('feature.remove')}
+              </MenuItem>
+            </Menu>
+          </Stack>
+          {((showContext && (selected || codexMatched)) || issue || stale) && (
             <Stack direction="row" sx={{ gap: 0.75, flexWrap: 'wrap' }}>
-              {selected && <Chip size="small" variant="outlined" label={t('feature.accountUi.viewing')} />}
-              {codexMatched && (
+              {showContext && selected && (
+                <Chip size="small" variant="outlined" label={t('feature.accountUi.viewing')} />
+              )}
+              {showContext && codexMatched && (
                 <Chip
                   size="small"
-                  color="success"
                   variant="outlined"
+                  color="success"
                   icon={<ComputerOutlinedIcon />}
                   label={t('feature.accountUi.codexFile')}
                 />
@@ -194,8 +299,8 @@ export function AccountCard({
               {issue && (
                 <Tooltip title={issue} describeChild>
                   <Chip
-                    size="small"
                     tabIndex={0}
+                    size="small"
                     color="warning"
                     label={t(
                       account.authStatus !== 'ready'
@@ -206,7 +311,7 @@ export function AccountCard({
                 </Tooltip>
               )}
               {stale && (
-                <Chip size="small" color="warning" variant="outlined" label={t('feature.accountUi.stale')} />
+                <Chip size="small" variant="outlined" color="warning" label={t('feature.accountUi.stale')} />
               )}
             </Stack>
           )}
@@ -228,9 +333,7 @@ export function AccountCard({
                     await accountActions.update({
                       ...account,
                       label:
-                        note.trim() ||
-                        account.dashboard.accountEmailMasked ||
-                        `Account ${account.id.slice(0, 8)}`,
+                        note.trim() || dashboard.accountEmailMasked || `Account ${account.id.slice(0, 8)}`,
                     });
                     setEditing(false);
                   })
@@ -243,298 +346,91 @@ export function AccountCard({
               </Button>
             </Stack>
           )}
-          <ExtraCreditBalance credits={account.dashboard.extraCredits ?? details?.extraCredits} />
-          {account.dashboard.quotaWindows.length
-            ? account.dashboard.quotaWindows.map((quota) => {
-                const label =
-                  quota.label ??
-                  (quota.fallbackLabel === 'weekly'
-                    ? t('quota.fallbackLabel.weekly')
-                    : quota.fallbackLabel === 'fiveHour'
-                      ? t('quota.fallbackLabel.fiveHour')
-                      : t('quota.fallbackLabel.window', {
-                          duration: formatDuration(quota.windowSeconds, locale.language),
-                        }));
-                const countdown = resetCountdownSeconds(
-                  quota.resetAt,
-                  quota.resetAfterSeconds,
-                  account.dashboard.refreshedAt,
-                  now,
-                );
-                const color =
-                  quota.remainingPercent <= 20
-                    ? 'error'
-                    : quota.remainingPercent <= 45
-                      ? 'warning'
-                      : 'success';
-                return (
-                  <Stack key={quota.id} spacing={0.75}>
-                    <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
-                      <Typography noWrap variant="body2" title={label} sx={{ fontWeight: 600 }}>
-                        {label}
-                      </Typography>
-                      <Typography variant="subtitle2" color={`${color}.main`}>
-                        {quota.remainingPercent}%
-                      </Typography>
-                    </Stack>
-                    <LinearProgress
-                      variant="determinate"
-                      sx={{ borderRadius: 999, height: 8, '& .MuiLinearProgress-bar': { borderRadius: 999 } }}
-                      value={quota.remainingPercent}
-                      color={color}
-                      aria-label={`${label}: ${quota.remainingPercent}%`}
-                    />
-                    <Typography variant="caption" color="text.secondary">
-                      {countdown !== null ? `${minuteDuration(countdown, locale.language)} · ` : ''}
-                      {t('quota.resetAt', { date: formatDateTime(quota.resetAt, locale.language) })}
-                    </Typography>
-                  </Stack>
-                );
-              })
-            : !(account.dashboard.extraCredits ?? details?.extraCredits) && (
-                <Typography variant="body2" color="text.secondary">
-                  {account.dashboard.status === 'loading' && account.enabled
-                    ? t('feature.compact.loadingUsage')
-                    : t('feature.accountUi.noQuotas')}
-                </Typography>
-              )}
-          {Number.isFinite(subscriptionEnd) && (
-            <Alert
-              severity={subscriptionPending ? 'warning' : 'success'}
-              variant="outlined"
-              icon={<EventAvailableOutlinedIcon fontSize="small" />}
-            >
-              <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                {t('feature.accountUi.subscription')} ·{' '}
-                {subscriptionPending
-                  ? t('feature.accountUi.verifySubscription')
-                  : t('feature.accountUi.daysRemaining', { count: subscriptionDays })}
+        </Stack>
+        <Divider />
+        {dashboard.quotaWindows.length
+          ? dashboard.quotaWindows.map((quota) => (
+              <AccountQuota
+                key={quota.id}
+                quota={quota}
+                now={now}
+                refreshedAt={dashboard.refreshedAt}
+                fresh={dashboard.status === 'ready'}
+              />
+            ))
+          : !showExtra && (
+              <Typography variant="body2" color="text.secondary">
+                {t(
+                  dashboard.status === 'loading' && account.enabled
+                    ? 'feature.compact.loadingUsage'
+                    : 'feature.accountUi.noQuotas',
+                )}
               </Typography>
-              <Typography variant="body2">
-                {recordDate(details?.subscriptionEndsAt, locale.language)}
-              </Typography>
-              <Tooltip
-                title={
-                  details?.subscriptionCheckedAt
-                    ? t('feature.accountUi.subscriptionChecked', {
-                        date: recordDate(details.subscriptionCheckedAt, locale.language),
-                      })
-                    : t('feature.accountUi.subscriptionUnchecked')
-                }
-              >
-                <Typography variant="caption" color="text.secondary">
-                  {t('feature.accountUi.credentialRecord')}
-                  {details?.subscriptionCheckedAt
-                    ? ` · ${formatDateTime(details.subscriptionCheckedAt, locale.language)}`
-                    : ''}
-                </Typography>
-              </Tooltip>
-            </Alert>
-          )}
-          {details?.resetCredits && (
-            <ResetCreditBadge
-              accountId={account.id}
-              available={details.resetCredits.available}
-              applicable={details.resetCredits.applicable}
-              now={now}
-            />
-          )}
-          <Box>
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-              {account.dashboard.refreshedAt
-                ? t('feature.accountUi.refreshed', {
-                    date: recordDate(account.dashboard.refreshedAt, locale.language),
+            )}
+        {showExtra && <ExtraCreditBalance credits={extra} />}
+        <Stack
+          direction="row"
+          sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 0.5 }}
+        >
+          <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', color: 'text.secondary' }}>
+            <AccessTimeRoundedIcon sx={{ fontSize: 17 }} />
+            <Typography variant="caption">
+              {dashboard.refreshedAt
+                ? t('feature.accountUi.updatedAt', {
+                    date: formatDateTime(dashboard.refreshedAt, i18n.language),
                   })
                 : t('feature.accountUi.noRefresh')}
             </Typography>
-            {!account.enabled && (
-              <Typography variant="caption" color="text.secondary">
-                {t('feature.paused')}
-              </Typography>
-            )}
-          </Box>
+          </Stack>
           <Button
             size="small"
-            endIcon={expanded ? <ExpandLessRoundedIcon /> : <ExpandMoreRoundedIcon />}
+            startIcon={<RefreshRoundedIcon />}
+            disabled={busy || refreshing}
+            onClick={() => void refresh()}
+          >
+            {t(refreshing ? 'feature.accountUi.refreshing' : 'feature.accountUi.refreshUsage')}
+          </Button>
+        </Stack>
+        {!account.enabled && (
+          <Typography variant="caption" color="text.secondary">
+            {t('feature.paused')}
+          </Typography>
+        )}
+        {feedback && (
+          <Alert severity={feedback.failed ? 'error' : 'success'} onClose={() => setFeedback(null)}>
+            {feedback.text}
+          </Alert>
+        )}
+        {(showSubscription || (cards && cards.available > 0)) && <Divider />}
+        {showSubscription && <Subscription details={details} now={now} />}
+        {cards && cards.available > 0 && (
+          <ResetCreditBadge
+            accountId={account.id}
+            available={cards.available}
+            applicable={cards.applicable}
+            now={now}
+          />
+        )}
+        <Divider />
+        <Box>
+          <Button
+            size="small"
+            color="inherit"
             aria-expanded={expanded}
-            aria-controls={`details-${account.id}`}
+            aria-controls={expanded ? panelId : undefined}
+            endIcon={<ExpandMoreRoundedIcon sx={{ transform: expanded ? 'rotate(180deg)' : undefined }} />}
             onClick={() => setExpanded(!expanded)}
-            sx={{ alignSelf: 'flex-start' }}
+            sx={{ fontSize: 15, fontWeight: 700, px: 0, py: 0.25 }}
           >
             {t('feature.accountUi.details')}
           </Button>
-          <Collapse in={expanded} unmountOnExit id={`details-${account.id}`}>
-            <Stack spacing={1}>
-              <DetailRow label={t('feature.accountUi.name')} value={details?.name} />
-              <DetailRow
-                label={t('feature.accountUi.provider')}
-                value={
-                  details?.loginProvider
-                    ? (providerLabels[details.loginProvider] ?? details.loginProvider)
-                    : null
-                }
-              />
-              <DetailRow label={t('feature.accountUi.userId')} value={details?.userId} copy shorten />
-              <DetailRow label={t('feature.accountUi.accountId')} value={details?.accountId} copy shorten />
-              <DetailRow
-                label={t('feature.accountUi.tokenExpiry')}
-                value={account.expiresAt ? recordDate(account.expiresAt, locale.language) : null}
-              />
-              <DetailRow label={t('feature.auth')} value={accountError(account.authStatus)} />
-              <Typography variant="caption" color="text.secondary">
-                {t(account.boundToCodex ? 'feature.bound' : 'feature.managed')} ·{' '}
-                {t(account.canRefresh ? 'feature.refreshable' : 'feature.noRefresh')}
-              </Typography>
-              <DetailRow label={t('feature.accountUi.managedPath')} value={details?.managedAuthPath} copy />
-              <DetailRow
-                label={t('feature.accountUi.identitySource')}
-                value={
-                  details?.email
-                    ? t(
-                        details.identitySource === 'usage'
-                          ? 'feature.accountUi.sourceUsage'
-                          : 'feature.accountUi.sourceCredentials',
-                      )
-                    : null
-                }
-              />
-              <DetailRow
-                label={t('feature.accountUi.planSource')}
-                value={
-                  details?.planType
-                    ? t(
-                        details.planSource === 'usage'
-                          ? 'feature.accountUi.sourceUsage'
-                          : 'feature.accountUi.sourceCredentials',
-                      )
-                    : null
-                }
-              />
-              <DetailRow
-                label={t('feature.accountUi.recordTime')}
-                value={
-                  details?.credentialObservedAt
-                    ? recordDate(details.credentialObservedAt, locale.language)
-                    : null
-                }
-              />
-              <DetailRow
-                label={t('feature.accountUi.usageTime')}
-                value={details?.usageObservedAt ? recordDate(details.usageObservedAt, locale.language) : null}
-              />
-              <DetailRow
-                label={t('feature.accountUi.subscriptionStart')}
-                value={
-                  details?.subscriptionStartedAt
-                    ? recordDate(details.subscriptionStartedAt, locale.language)
-                    : null
-                }
-              />
-              <DetailRow
-                label={t('feature.accountUi.extraCredits')}
-                value={
-                  details?.extraCredits
-                    ? details.extraCredits.unlimited
-                      ? t('feature.accountUi.unlimited')
-                      : (details.extraCredits.balance ??
-                        (details.extraCredits.hasCredits === null
-                          ? null
-                          : t(
-                              details.extraCredits.hasCredits
-                                ? 'feature.accountUi.available'
-                                : 'feature.accountUi.unavailable',
-                            )))
-                    : null
-                }
-              />
-              {!!details?.models.length && (
-                <>
-                  <Divider />
-                  <Typography variant="caption" color="text.secondary">
-                    {t('feature.accountUi.availability')}
-                  </Typography>
-                  {details.models.map((model) => (
-                    <DetailRow
-                      key={model.id}
-                      label={model.id}
-                      value={
-                        model.available
-                          ? t('feature.accountUi.available')
-                          : model.availableAt
-                            ? t('feature.accountUi.availableAt', {
-                                date: recordDate(model.availableAt, locale.language),
-                              })
-                            : t('feature.accountUi.unavailable')
-                      }
-                    />
-                  ))}
-                </>
-              )}
-            </Stack>
-          </Collapse>
-          {feedback && (
-            <Alert severity={feedback.failed ? 'error' : 'success'} onClose={() => setFeedback(null)}>
-              {feedback.text}
-            </Alert>
+          {expanded && (
+            <Box id={panelId}>
+              <AccountDetailsPanel account={account} />
+            </Box>
           )}
-        </Stack>
-      </CardContent>
-      <Divider sx={{ mt: 'auto' }} />
-      <CardActions sx={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 0.5 }}>
-        <FormControlLabel
-          sx={{ m: 0 }}
-          slotProps={{ typography: { variant: 'body2' } }}
-          label={t('feature.accountUi.monitor')}
-          control={
-            <Switch
-              checked={account.enabled}
-              disabled={busy}
-              onChange={(_, enabled) => void run(() => accountActions.update({ ...account, enabled }))}
-            />
-          }
-        />
-        <Stack direction="row" spacing={0.5}>
-          <Tooltip title={t('feature.accountUi.editNote')}>
-            <span>
-              <IconButton
-                size="small"
-                disabled={busy}
-                aria-label={t('feature.accountUi.editNote')}
-                onClick={() => {
-                  setNote(accountNote(account) ?? '');
-                  setEditing(!editing);
-                }}
-              >
-                <EditOutlinedIcon fontSize="small" />
-              </IconButton>
-            </span>
-          </Tooltip>
-          <Tooltip title={t('feature.apply')}>
-            <span>
-              <IconButton
-                size="small"
-                disabled={busy}
-                aria-label={t('feature.apply')}
-                onClick={() => setConfirm('apply')}
-              >
-                <ComputerOutlinedIcon fontSize="small" />
-              </IconButton>
-            </span>
-          </Tooltip>
-          <Tooltip title={t('feature.remove')}>
-            <span>
-              <IconButton
-                size="small"
-                disabled={busy}
-                aria-label={t('feature.remove')}
-                onClick={() => setConfirm('remove')}
-              >
-                <DeleteOutlineRoundedIcon fontSize="small" />
-              </IconButton>
-            </span>
-          </Tooltip>
-        </Stack>
-      </CardActions>
+        </Box>
+      </Stack>
       <Dialog open={confirm !== null} onClose={() => !busy && setConfirm(null)} maxWidth="xs" fullWidth>
         <DialogTitle>{t(confirm === 'apply' ? 'feature.apply' : 'feature.remove')}</DialogTitle>
         <DialogContent>

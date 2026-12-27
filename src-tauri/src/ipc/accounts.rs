@@ -2,6 +2,7 @@ use crate::app::account_hub::emit_accounts_changed;
 use crate::app::account_hub::publish_selection;
 use crate::app::account_hub::AccountHub;
 use crate::app::account_hub::AccountsResponse;
+use crate::app::refresh::refresh_and_emit;
 use crate::app::refresh::start_refresh_loop;
 use crate::infra::accounts::AccountConfig;
 use crate::infra::desktop::SETTINGS_WINDOW_LABEL;
@@ -23,6 +24,19 @@ pub async fn get_accounts(
 ) -> Result<AccountsResponse, String> {
     require_known_window(&window)?;
     Ok(hub.response(window.label() == SETTINGS_WINDOW_LABEL).await)
+}
+
+/// 设置页只允许刷新指定托管账号，不切换查看选择，也不返回凭证或原始响应。
+#[tauri::command]
+pub async fn refresh_account_usage(
+    account_id: String,
+    window: WebviewWindow,
+    app: AppHandle,
+    hub: State<'_, Arc<AccountHub>>,
+) -> Result<bool, String> {
+    require_window_label(&window, SETTINGS_WINDOW_LABEL)?;
+    let state = hub.resolve(Some(&account_id))?;
+    Ok(refresh_and_emit(&app, &state).await)
 }
 
 #[tauri::command]

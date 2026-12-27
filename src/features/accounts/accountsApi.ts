@@ -2,6 +2,7 @@ import { invoke, listen } from '@/platform/ipc';
 import type { AccountConfig, AccountsResponse } from '@/contracts/accounts';
 
 export const accountsApi = {
+  refreshUsage: (accountId: string) => invoke<boolean>('refresh_account_usage', { accountId }),
   list: () => invoke<AccountsResponse>('get_accounts'),
   onChange: (handler: () => void) => listen('accounts-updated', handler),
   select: (accountId: string) => invoke('select_account', { accountId }),
