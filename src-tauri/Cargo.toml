@@ -1,6 +1,6 @@
 [package]
 name = "codex_usage_bar"
-version = "0.12.0"
+version = "0.13.0"
 description = "A privacy-first desktop usage widget for Codex"
 authors = ["creamtea47"]
 repository = "https://github.com/creamtea47/codex-usage-bar"
@@ -48,5 +48,11 @@ tauri-plugin-updater = "2"
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.9"
 objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+  "std", "objc2-core-foundation", "NSBox", "NSColor", "NSControl", "NSFont",
+  "NSImage", "NSMenu", "NSMenuItem", "NSParagraphStyle", "NSResponder",
+  "NSStatusItem", "NSText", "NSTextField", "NSView",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "NSString"] }
 libc = "0.2"
 system-configuration = "0.7"

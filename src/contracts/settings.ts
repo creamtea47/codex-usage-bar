@@ -45,3 +45,11 @@ export interface NotificationEnableResult {
   permission: NotificationPermission;
   settings: Settings;
 }
+
+/** Process memory in bytes, measured on either side of releasing the hidden windows. */
+export interface LightweightMeasurement {
+  status: 'ready' | 'measuring' | 'interrupted' | 'unavailable';
+  before: number | null;
+  after: number | null;
+  includesWebviews: boolean;
+}

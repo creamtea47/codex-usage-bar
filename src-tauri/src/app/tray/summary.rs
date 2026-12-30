@@ -61,27 +61,81 @@ pub(super) fn next_change(
     next
 }
 
-pub(super) fn rows(
+/// Shared by the native macOS view and accessible text-only menus.
+#[derive(Default)]
+pub(super) struct Summary {
+    pub email: Option<String>,
+    pub plan: Option<String>,
+    pub notices: Vec<String>,
+    pub quotas: Vec<Quota>,
+}
+
+pub(super) struct Quota {
+    pub label: String,
+    #[cfg(target_os = "macos")]
+    pub title: String,
+    pub remaining: u8,
+    pub target: Option<u8>,
+    pub reset: Option<String>,
+}
+
+impl Summary {
+    pub fn rows(&self, language: Language) -> Vec<String> {
+        let zh = language == Language::ZhCn;
+        let mut rows = Vec::new();
+        let heading = [self.email.as_deref(), self.plan.as_deref()]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · ");
+        if !heading.is_empty() {
+            rows.push(heading);
+        }
+        rows.extend(self.notices.iter().cloned());
+        for q in &self.quotas {
+            let mut row = if zh {
+                format!("{} · 剩余 {}%", q.label, q.remaining)
+            } else {
+                format!("{} · {}% remaining", q.label, q.remaining)
+            };
+            if let Some(percent) = q.target {
+                let hint = if zh { "建议" } else { "Target" };
+                row.push_str(&format!(" · {hint} ≥ {percent}%"));
+            }
+            if let Some(reset) = &q.reset {
+                row.push_str(" · ");
+                row.push_str(reset);
+            }
+            rows.push(row);
+        }
+        rows
+    }
+}
+
+pub(super) fn describe(
     snapshot: Option<&DashboardSnapshot>,
     selected_id: Option<&str>,
     paused: bool,
     language: Language,
     now: DateTime<Local>,
-) -> Vec<String> {
+) -> Summary {
     let zh = language == Language::ZhCn;
     let copy = |chinese, english| if zh { chinese } else { english };
     let loading = copy("正在加载额度…", "Loading quota…");
     let signed_out = copy("未登录", "Not signed in");
     let paused_label = copy("后台监测已暂停", "Monitoring paused");
     let Some(data) = snapshot.filter(|s| s.account_id.as_deref() == selected_id) else {
-        return vec![if selected_id.is_none() {
-            signed_out
-        } else if paused {
-            paused_label
-        } else {
-            loading
-        }
-        .into()];
+        return Summary {
+            notices: vec![if selected_id.is_none() {
+                signed_out
+            } else if paused {
+                paused_label
+            } else {
+                loading
+            }
+            .into()],
+            ..Default::default()
+        };
     };
     let plan = data.plan_label.as_deref().map(|label| match label {
         "prolite" => "Pro Lite".into(),
@@ -92,17 +146,13 @@ pub(super) fn rows(
         }
         other => other.to_owned(),
     });
-    let mut rows = Vec::new();
-    let heading = [data.account_email_masked.as_deref(), plan.as_deref()]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" · ");
-    if !heading.is_empty() {
-        rows.push(heading);
-    }
+    let mut result = Summary {
+        email: data.account_email_masked.clone(),
+        plan,
+        ..Default::default()
+    };
     if paused {
-        rows.push(if data.quota_windows.is_empty() {
+        result.notices.push(if data.quota_windows.is_empty() {
             paused_label.into()
         } else {
             format!("{paused_label} · {}", copy("上次额度", "last known quota"))
@@ -128,7 +178,7 @@ pub(super) fn rows(
         DashboardStatus::Ready => None,
     };
     if let Some(status) = status {
-        rows.push(status.into());
+        result.notices.push(status.into());
     }
     for window in &data.quota_windows {
         let label = window
@@ -149,17 +199,7 @@ pub(super) fn rows(
                     }
                 }
             });
-        let remaining = window.remaining_percent;
-        let mut row = if zh {
-            format!("{label} · 剩余 {remaining}%")
-        } else {
-            format!("{label} · {remaining}% remaining")
-        };
-        if let Some((percent, _)) = pace(window, now.to_utc()) {
-            let hint = copy("建议", "Target");
-            row.push_str(&format!(" · {hint} ≥ {percent}%"));
-        }
-        if let Some(reset) = window.reset_at {
+        let reset = window.reset_at.map(|reset| {
             let reset = reset.with_timezone(&Local);
             let pattern = if window.fallback_label == QuotaFallbackLabel::Weekly {
                 "%Y/%m/%d"
@@ -169,15 +209,31 @@ pub(super) fn rows(
                 "%Y/%m/%d %H:%M"
             };
             let time = reset.format(pattern);
-            row.push_str(&if zh {
-                format!(" · {time} 重置")
+            if zh {
+                format!("{time} 重置")
             } else {
-                format!(" · resets {time}")
-            });
-        }
-        rows.push(row);
+                format!("resets {time}")
+            }
+        });
+        result.quotas.push(Quota {
+            #[cfg(target_os = "macos")]
+            title: match (window.label.is_none(), window.fallback_label) {
+                (true, QuotaFallbackLabel::Weekly) => {
+                    copy("周额度剩余", "Weekly quota left").into()
+                }
+                (true, QuotaFallbackLabel::FiveHour) => {
+                    copy("5 小时额度剩余", "5-hour quota left").into()
+                }
+                _ if zh => format!("{label}剩余"),
+                _ => format!("{label} remaining"),
+            },
+            label,
+            remaining: window.remaining_percent,
+            target: pace(window, now.to_utc()).map(|(percent, _)| percent),
+            reset,
+        });
     }
-    rows
+    result
 }
 
 #[cfg(test)]
@@ -186,6 +242,38 @@ mod tests {
     use crate::domain::usage::parse_usage_payload;
     use chrono::{Duration, TimeZone};
     use serde_json::json;
+
+    fn rows(
+        snapshot: Option<&DashboardSnapshot>,
+        selected: Option<&str>,
+        paused: bool,
+        language: Language,
+        now: DateTime<Local>,
+    ) -> Vec<String> {
+        describe(snapshot, selected, paused, language, now).rows(language)
+    }
+
+    #[test]
+    fn view_separates_plan_pace_and_reset_and_clears_them_on_account_switch() {
+        let now = Local.with_ymd_and_hms(2026, 12, 30, 10, 0, 0).unwrap();
+        let mut data = parse_usage_payload(&json!({
+            "plan_type":"prolite", "email":"test@example.com",
+            "rate_limit":{"secondary_window":{"used_percent":89,"limit_window_seconds":604800,
+                "reset_at":now.timestamp() + 544320,"reset_after_seconds":544320}}
+        }))
+        .unwrap();
+        data.account_id = Some("a".into());
+        let summary = describe(Some(&data), Some("a"), false, Language::ZhCn, now);
+        assert_eq!(summary.plan.as_deref(), Some("Pro Lite"));
+        assert_eq!(summary.email, data.account_email_masked);
+        let q = &summary.quotas[0];
+        #[cfg(target_os = "macos")]
+        assert_eq!(q.title, "周额度剩余");
+        assert_eq!((q.remaining, q.target), (11, Some(90)));
+        assert_eq!(q.reset.as_deref(), Some("2027/01/05 重置"));
+        let other = describe(Some(&data), Some("b"), false, Language::ZhCn, now);
+        assert!(other.quotas.is_empty() && other.plan.is_none() && other.email.is_none());
+    }
 
     #[test]
     fn selection_language_and_reset_date_follow_the_dashboard() {

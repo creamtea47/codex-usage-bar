@@ -20,7 +20,7 @@
 
 ## 核心功能
 
-右键单击托盘图标，就能看到当前账号的额度。挂件上的进度条表示实际剩余，竖线标出按时间均匀使用时**此刻建议保留的比例**。例如一周过去两天，建议还剩 5/7，约 71%。如果实际还剩 93%，就比建议多 22 个百分点。
+右键单击托盘图标，就能看到当前账号的额度。macOS 以进度条显示各周期余量，Windows 在菜单中按行显示。挂件上的进度条表示实际剩余，竖线标出按时间均匀使用时**此刻建议保留的比例**。例如一周过去两天，建议还剩 5/7，约 71%。如果实际还剩 93%，就比建议多 22 个百分点。
 
 ```text
 5 小时限额 · 剩余 68% · 建议 ≥ 60% · 17:00 重置
@@ -29,7 +29,7 @@
 
 建议值随本地时钟变化，实际额度在成功刷新后更新。5 小时限额跨天时会补上日期。没有可靠的周期时间时会隐藏建议。隐藏窗口或进入轻量模式后，托盘仍可用。
 
-[查看 v0.12.0 更新说明](docs/releases/v0.12.0.md) · [托盘菜单截图](docs/images/tray-zh.png)
+[查看 v0.13.0 更新说明](docs/releases/v0.13.0.md) · [托盘菜单截图](docs/images/tray-zh.png)
 
 ## 快速开始
 
@@ -77,7 +77,9 @@
 | --- | --- |
 | ![浅色挂件](docs/images/dashboard-light-zh.png) | ![深色挂件](docs/images/dashboard-dark-zh.png) |
 
-![重置卡到期提醒、重复间隔与静默时段](docs/images/notifications-zh.png)
+| 显示 · 主题预览与轻量模式 | 通知 · 提醒规则与静默时段 |
+| --- | --- |
+| [![显示设置](docs/images/display-zh.png)](docs/images/display-zh.png) | [![通知设置](docs/images/notifications-zh.png)](docs/images/notifications-zh.png) |
 
 [双额度与重置卡](docs/images/accounts-credits-zh.png) · [认证与文件](docs/images/accounts-files-zh.png) · [网络重试](docs/images/retry-zh.png) · [用量趋势](docs/images/trends-zh.png) · [全部中英文截图及生成方法](docs/screenshots.md)
 

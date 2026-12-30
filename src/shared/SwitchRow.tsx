@@ -21,7 +21,7 @@ export function SwitchRow({
       sx={{ m: 0, width: '100%', justifyContent: 'space-between', gap: 1, minHeight: 38 }}
       label={
         <Box component="span">
-          <Typography variant="body2" component="span" sx={{ display: 'block', fontWeight: 650 }}>
+          <Typography variant="body2" component="span" sx={{ display: 'block', fontSize: 14, fontWeight: 600 }}>
             {label}
           </Typography>
           {detail && (
@@ -29,8 +29,7 @@ export function SwitchRow({
               component="span"
               id={id}
               variant="caption"
-              color="text.secondary"
-              sx={{ display: 'block' }}
+              sx={{ display: 'block', color: 'text.secondary' }}
             >
               {detail}
             </Typography>
@@ -39,6 +38,7 @@ export function SwitchRow({
       }
       control={
         <Switch
+          sx={{ mr: -0.75 }}
           checked={checked}
           disabled={disabled}
           slotProps={{ input: { 'aria-label': label, 'aria-describedby': detail ? id : undefined } }}

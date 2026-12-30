@@ -1,4 +1,4 @@
-# CodexUsageBar v0.12.0 桌面 IPC 参考
+# CodexUsageBar v0.13.0 桌面 IPC 参考
 
 [工程架构](architecture.md) · [使用指南](guide-zh.md) · [English guide](guide.md)
 
@@ -19,7 +19,7 @@
 | `get_autostart` | — | `Result<bool,String>` | settings |
 | `get_dashboard` | `accountId: Option<String>` | `Result<DashboardSnapshot,String>` | main |
 | `get_diagnostics` | — | `Result<String,String>` | settings |
-| `get_lightweight_measurement` | — | `Result<Option<String>,String>` | settings |
+| `get_lightweight_measurement` | — | `Result<Option<Measurement>,String>` | settings |
 | `get_reset_credit_details` | `accountId: String`, `force: Option<bool>` | `Result<ResetCreditDetails,String>` | settings |
 | `get_settings` | — | `Result<Settings,String>` | main, settings |
 | `get_usage_analytics` | `accountId: Option<String>`, `request: AnalyticsRequest` | `Result<Value,String>` | settings |
@@ -41,6 +41,8 @@
 | `set_history_enabled` | `enabled: bool` | `Result<Settings,String>` | settings |
 | `set_notifications_enabled` | `enabled: bool` | `Result<NotificationEnableResult,String>` | settings |
 | `update_account` | `config: AccountConfig` | `Result<(),String>` | settings |
+
+`get_lightweight_measurement` 在首次测量前返回 `null`。测量记录包含 `status`（`measuring`、`interrupted`、`unavailable` 或 `ready`）、以字节计的可空数值 `before` 和 `after`，以及表示是否包含界面进程的 `includesWebviews`。设置页在测量完成时计算内存变化并按当前语言显示。
 
 ## 事件
 

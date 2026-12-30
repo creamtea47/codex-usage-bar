@@ -1,3 +1,5 @@
+#[cfg(target_os = "macos")]
+mod macos;
 mod summary;
 
 use crate::app::account_hub::AccountHub;
@@ -73,7 +75,30 @@ fn start_summary_clock(app: AppHandle) {
     });
 }
 
-fn create_menu(app: &AppHandle, language: Language) -> tauri::Result<Menu<tauri::Wry>> {
+fn menu_summary(app: &AppHandle, language: Language) -> summary::Summary {
+    let hub = app.state::<Arc<AccountHub>>();
+    let selected = hub.store.selected_id();
+    // 暂停的账号冷启动时没有快照；以账号配置判断，避免把未排期误作加载中。
+    let paused = selected
+        .as_deref()
+        .and_then(|id| hub.store.config(id))
+        .is_some_and(|config| !config.enabled);
+    let cache = app.state::<TraySnapshot>();
+    let snapshot = cache.snapshot.lock().unwrap_or_else(|e| e.into_inner());
+    summary::describe(
+        snapshot.as_ref(),
+        selected.as_deref(),
+        paused,
+        language,
+        chrono::Local::now(),
+    )
+}
+
+fn create_menu(
+    app: &AppHandle,
+    language: Language,
+    summary: &summary::Summary,
+) -> tauri::Result<Menu<tauri::Wry>> {
     let texts = TrayTexts::from_language(language);
     let show_main = MenuItem::with_id(app, SHOW_MAIN_ID, texts.show_main, true, None::<&str>)?;
     let open_settings = MenuItem::with_id(
@@ -86,24 +111,7 @@ fn create_menu(app: &AppHandle, language: Language) -> tauri::Result<Menu<tauri:
     let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, QUIT_ID, texts.quit, true, None::<&str>)?;
     let menu = Menu::new(app)?;
-    let hub = app.state::<Arc<AccountHub>>();
-    let selected = hub.store.selected_id();
-    // 暂停的账号冷启动时没有快照；以账号配置判断，避免把未排期误作加载中。
-    let paused = selected
-        .as_deref()
-        .and_then(|id| hub.store.config(id))
-        .is_some_and(|config| !config.enabled);
-    let rows = summary::rows(
-        app.state::<TraySnapshot>()
-            .snapshot
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref(),
-        selected.as_deref(),
-        paused,
-        language,
-        chrono::Local::now(),
-    );
+    let rows = summary.rows(language);
     for (index, row) in rows.into_iter().enumerate() {
         menu.append(&MenuItem::with_id(
             app,
@@ -116,15 +124,6 @@ fn create_menu(app: &AppHandle, language: Language) -> tauri::Result<Menu<tauri:
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&show_main)?;
     menu.append(&open_settings)?;
-    if let Some(text) = crate::app::lightweight::summary(app, language) {
-        menu.append(&MenuItem::with_id(
-            app,
-            "memory-result",
-            text,
-            false,
-            None::<&str>,
-        )?)?;
-    }
     menu.append(&separator)?;
     menu.append(&quit)?;
     Ok(menu)
@@ -146,7 +145,8 @@ fn should_show_main_window(event: &TrayIconEvent) -> bool {
 /// 创建始终可用的托盘入口。显式“退出”是隐藏主窗口后关闭后台进程的唯一菜单动作。
 pub fn create(app: &AppHandle, language: Language) -> tauri::Result<()> {
     app.manage(TraySnapshot::default());
-    let menu = create_menu(app, language)?;
+    let summary = menu_summary(app, language);
+    let menu = create_menu(app, language, &summary)?;
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip("CodexUsageBar")
         .menu(&menu)
@@ -170,7 +170,11 @@ pub fn create(app: &AppHandle, language: Language) -> tauri::Result<()> {
     } else {
         log::warn!("无法取得默认窗口图标，托盘将使用系统回退图标。");
     }
-    builder.build(app)?;
+    let tray = builder.build(app)?;
+    #[cfg(target_os = "macos")]
+    macos::decorate(&tray, summary, language);
+    #[cfg(not(target_os = "macos"))]
+    drop(tray);
     start_summary_clock(app.clone());
     Ok(())
 }
@@ -202,10 +206,16 @@ fn rebuild_menu(app: &AppHandle) {
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return;
     };
-    match create_menu(app, language).and_then(|menu| tray.set_menu(Some(menu))) {
-        Ok(()) => {}
-        Err(_) => log::warn!("无法更新托盘菜单语言。"),
+    let summary = menu_summary(app, language);
+    if create_menu(app, language, &summary)
+        .and_then(|menu| tray.set_menu(Some(menu)))
+        .is_err()
+    {
+        log::warn!("无法更新托盘菜单。");
+        return;
     }
+    #[cfg(target_os = "macos")]
+    macos::decorate(&tray, summary, language);
 }
 
 pub fn show_main_window(app: &AppHandle) {

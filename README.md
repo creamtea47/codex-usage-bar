@@ -20,7 +20,7 @@ English | [简体中文](README-zh.md)
 
 ## Features
 
-Right-click the tray icon for the selected account’s quota. The bars in the widget show what you have left. The tick marks show **how much you would have left at an even pace**. Two days into a seven-day cycle the target is 5/7, about 71%. With 93% left, you are 22 percentage points above target.
+Right-click the tray icon for the selected account’s quota. The macOS menu shows a bar for each window. Windows lists the same values as text. The bars in the widget show what you have left. The tick marks show **how much you would have left at an even pace**. Two days into a seven-day cycle the target is 5/7, about 71%. With 93% left, you are 22 percentage points above target.
 
 ```text
 5-hour limit · 68% remaining · Target ≥ 60% · resets 17:00
@@ -29,7 +29,7 @@ Weekly limit · 93% remaining · Target ≥ 71% · resets 2026/12/18
 
 Targets follow the local clock. Actual balances update on successful refreshes. A five-hour reset on a different day includes the date. If the cycle timing is unavailable, the target stays hidden. The tray keeps working while the windows are hidden or released in lightweight mode.
 
-[What’s new in v0.12.0](docs/releases/v0.12.0.md) · [Tray menu screenshot](docs/images/tray-en.png)
+[What’s new in v0.13.0](docs/releases/v0.13.0.md) · [Tray menu screenshot](docs/images/tray-en.png)
 
 ## Quick start
 
@@ -77,7 +77,9 @@ Trends records balances locally by account by default. Select two points on the 
 | --- | --- |
 | ![Light widget](docs/images/dashboard-light-en.png) | ![Dark widget](docs/images/dashboard-dark-en.png) |
 
-![Reset-credit lead time, recurrence and quiet hours](docs/images/notifications-en.png)
+| Display · Themes and lightweight mode | Notifications · Alerts and quiet hours |
+| --- | --- |
+| [![Display settings](docs/images/display-en.png)](docs/images/display-en.png) | [![Notification settings](docs/images/notifications-en.png)](docs/images/notifications-en.png) |
 
 [Quota windows and reset credits](docs/images/accounts-credits-en.png) · [Sign-in and files](docs/images/accounts-files-en.png) · [Retry countdown](docs/images/retry-en.png) · [Usage trends](docs/images/trends-en.png) · [Full bilingual gallery and capture instructions](docs/screenshots.md)
 

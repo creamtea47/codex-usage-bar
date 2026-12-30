@@ -1,4 +1,4 @@
-# CodexUsageBar v0.12.0 工程架构
+# CodexUsageBar v0.13.0 工程架构
 
 [使用与开发指南](guide-zh.md) · [English guide](guide.md) · [IPC 参考](ipc.md) · [截图指南](screenshots.md)
 
@@ -26,7 +26,7 @@ React 19 与 TypeScript 负责视图和状态，Material UI 提供控件，i18ne
 |---|---|
 | `app/state.rs`、`app/account_hub.rs` | `SharedState` 共享设置、历史存储、更新器和窗口位置。`AccountHub` 为每个账号构造独立的 `AppState`，持有刷新排期、快照、提醒基线和明细缓存。 |
 | `app/refresh.rs`、`app/network.rs`、`infra/network.rs` | 合并并发刷新，按截止时间唤醒任务，识别全局连接变化。macOS 观察网络和代理设置变化。 |
-| `app/tray.rs`、`app/tray/summary.rs`、`app/windows.rs`、`app/lightweight.rs` | 托盘菜单、建议值时钟、窗口布局、显隐和 WebView 释放与重建。 |
+| `app/tray.rs`、`app/tray/summary.rs`、`app/tray/macos.rs`、`app/windows.rs`、`app/lightweight.rs` | 托盘菜单、建议值时钟、窗口布局、显隐和 WebView 释放与重建。 |
 | `app/notifications.rs`、`app/reset_credits.rs`、`infra/credit_baseline.rs` | 执行提醒规则、发送本地化通知，共享只读重置卡明细并持久化到账及到期记录。 |
 | `app/history.rs`、`domain/history/`、`infra/history_store.rs` | 按账号协调查询和写入，完成采样、分层压缩、预测与分析，处理迁移、备份及原子替换。 |
 | `domain/quota_reset.rs`、`domain/quota_reset/weekly.rs`、`infra/weekly_reset.rs` | 根据成功的用量快照识别周额度重置，保存趋势周期标识和重置通知状态。升级时只迁移旧文件中的重置基线和通知状态。 |
@@ -41,7 +41,7 @@ React 19 与 TypeScript 负责视图和状态，Material UI 提供控件，i18ne
 
 1. 账号选择只决定显示对象。请求绑定发起时的账号。已移除账号、过期网络请求和被新快照替代的结果不能覆盖当前视图。没有账号时主卡返回未登录状态。
 2. 同账号的并发刷新复用正在执行的结果，只有提交者发布事件。正常刷新使用用户间隔，失败后按 1、3、5、10、30 分钟退避，成功时恢复。暂停监测会清除排期。暂停账号的手动读取不影响全局断开和恢复事件。断线通知按实际截止时间计算剩余分秒。
-3. 托盘只缓存当前查看账号的快照。有效的 5 小时和周窗口按剩余时间占比计算建议保留量，在显示值即将变化时更新菜单，无需联网。趋势中的耗尽预测另用本周期的实测记录计算。
+3. 托盘只缓存当前查看账号的快照。菜单共用结构化的额度摘要，macOS 在主线程用 AppKit 绘制只读信息区，操作项仍由 Tauri 处理。内存测量结果只在设置页展示。有效的 5 小时和周窗口按剩余时间占比计算建议保留量，在显示值即将变化时更新菜单，无需联网。趋势中的耗尽预测另用本周期的实测记录计算。
 4. `domain/notifications.rs` 按账号保存低额度和节奏基线，规则变化时只重建对应项。5 小时低额度提醒需越过原截止时间并观察到新截止时间后才能再次触发。周额度恢复到 100%，或旧截止时间已到且服务端给出更晚的截止时间时，重置提醒与趋势分段共用同一次识别结果。
 5. 监测中账号成功刷新且持有重置卡时，`app/reset_credits.rs` 检查通知开关、权限和静默时段，再异步读取明细。账号页与后台共享 5 分钟缓存，持有量变化后失效。发送前再次核对账号、刷新代次、网络状态及明细。通知提交成功后才按到期时间、张数和发送时刻记录，无需保存卡号。静默结束后在下次符合条件的刷新中重新判断。
 

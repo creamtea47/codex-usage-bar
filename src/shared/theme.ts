@@ -2,13 +2,14 @@ import type { Theme as ThemePreference } from '@/contracts/settings';
 import { createTheme, type PaletteMode } from '@mui/material/styles';
 
 /** Shared colors, control sizes and focus treatment for both native windows. */
-export function createUsageTheme(mode: PaletteMode) {
+export function createUsageTheme(mode: PaletteMode, surface: 'widget' | 'settings' = 'widget') {
   const dark = mode === 'dark';
+  const settings = surface === 'settings';
   const primary = dark ? '#6de1ad' : '#07824e';
-  const paper = dark ? '#1b2120' : '#ffffff';
-  const divider = dark ? '#35433d' : '#dfe6e3';
+  const paper = dark ? (settings ? '#232527' : '#1b2120') : '#ffffff';
+  const divider = dark ? (settings ? '#3b3e40' : '#35433d') : '#dfe6e3';
   const selected = dark ? '#1e4334' : '#def3e8';
-  const secondary = dark ? '#b6c5bf' : '#53625c';
+  const secondary = dark ? (settings ? '#bcbfc2' : '#b6c5bf') : '#53625c';
 
   return createTheme({
     palette: {
@@ -18,7 +19,7 @@ export function createUsageTheme(mode: PaletteMode) {
       info: { main: dark ? '#8acbfa' : '#28628e' },
       warning: { main: dark ? '#ffbf6b' : '#a95204' },
       error: { main: dark ? '#ff9c9c' : '#bd343c' },
-      background: { default: dark ? '#151a19' : '#f3f6f5', paper },
+      background: { default: dark ? (settings ? '#151718' : '#151a19') : '#f3f6f5', paper },
       text: { primary: dark ? '#f0f6f2' : '#18231e', secondary },
       divider,
       action: { selected, active: secondary },
@@ -69,7 +70,7 @@ export function createUsageTheme(mode: PaletteMode) {
         styleOverrides: {
           root: {
             '& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track': {
-              backgroundColor: dark ? '#169764' : '#07894f',
+              backgroundColor: dark ? (settings ? '#13a961' : '#169764') : '#07894f',
               opacity: 1,
             },
             '& .MuiSwitch-switchBase.Mui-disabled + .MuiSwitch-track': { opacity: 0.38 },
@@ -87,7 +88,7 @@ export function createUsageTheme(mode: PaletteMode) {
               '& .MuiSwitch-thumb': { width: 16, height: 16, boxShadow: '0 1px 2px #0003' },
               '& .MuiSwitch-track': {
                 borderRadius: 12,
-                backgroundColor: dark ? '#67756f' : '#7a8781',
+                backgroundColor: dark ? (settings ? '#76797c' : '#67756f') : '#7a8781',
                 opacity: 1,
               },
             },

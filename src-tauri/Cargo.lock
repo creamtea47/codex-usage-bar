@@ -608,7 +608,7 @@ dependencies = [
 
 [[package]]
 name = "codex_usage_bar"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -617,6 +617,8 @@ dependencies = [
  "libc",
  "log",
  "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
  "rand 0.10.2",
  "reqwest",
  "rust_decimal",

@@ -11,6 +11,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import UnfoldMoreRoundedIcon from '@mui/icons-material/UnfoldMoreRounded';
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import ComputerOutlinedIcon from '@mui/icons-material/ComputerOutlined';
 import { useState } from 'react';
@@ -36,19 +37,45 @@ export function AccountSelector({ sidebar = false }: { sidebar?: boolean }) {
         select
         size="small"
         fullWidth
-        label={t('feature.selected')}
+        label={sidebar ? undefined : t('feature.selected')}
+        sx={sidebar ? {
+          '& fieldset': { border: 0 },
+          '& .MuiSelect-select': { py: 0.75, pl: 0.5, pr: '24px !important' },
+          '& .MuiSelect-icon': { right: 0, fontSize: 20 },
+          '& .MuiOutlinedInput-root:hover': { bgcolor: 'action.hover' },
+          '& .Mui-focused': { outline: '2px solid', outlineColor: 'primary.main' },
+        } : undefined}
         value={data.selectedId ?? ''}
         disabled={busy}
         slotProps={{
           select: {
+            ...(sidebar && {
+              IconComponent: UnfoldMoreRoundedIcon,
+              SelectDisplayProps: { 'aria-label': t('feature.selected') },
+            }),
             renderValue: (value) => {
               const account = data.accounts.find((a) => a.id === value);
               if (!account) return '';
+              if (!sidebar) {
+                return (
+                  <Tooltip title={account.label}>
+                    <Typography variant="body2" noWrap>{account.label}</Typography>
+                  </Tooltip>
+                );
+              }
               return (
-                <Tooltip title={sidebar ? accountTitle(account) : account.label}>
-                  <Typography variant="body2" noWrap>
-                    {sidebar ? accountTitle(account) : account.label}
-                  </Typography>
+                <Tooltip title={accountTitle(account)}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+                    <PersonOutlineRoundedIcon
+                      sx={{ p: 0.75, fontSize: 32, borderRadius: '50%', bgcolor: 'action.hover' }}
+                    />
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography variant="caption" component="div" color="text.secondary" noWrap>
+                        {t('feature.selected')}
+                      </Typography>
+                      <Typography variant="body2" noWrap>{accountTitle(account)}</Typography>
+                    </Box>
+                  </Box>
                 </Tooltip>
               );
             },

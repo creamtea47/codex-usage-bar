@@ -56,7 +56,7 @@ type SettingsSection =
   | 'trends'
   | 'startup'
   | 'about';
-const drawerWidth = { xs: 158, sm: 158, md: 184 };
+const drawerWidth = 'clamp(158px, 22vw, 210px)';
 const navigation: Array<{
   id: SettingsSection;
   labelKey:
@@ -127,7 +127,7 @@ export default function SettingsWindow() {
   } = useSettingsWindowData(setActiveSection, setFeedback);
   const { updateInfo, isCheckingUpdate, setIsUpdateDialogOpen, checkUpdate } = updates;
   const activeTheme = useMemo(() => resolveTheme(settings.theme, prefersDark), [settings.theme, prefersDark]);
-  const muiTheme = useMemo(() => createUsageTheme(activeTheme), [activeTheme]);
+  const muiTheme = useMemo(() => createUsageTheme(activeTheme, 'settings'), [activeTheme]);
   const nativeTheme = settings.theme === 'system' ? null : settings.theme;
   const settingsControlsDisabled = settingsLoadState !== 'ready';
 
@@ -222,7 +222,7 @@ export default function SettingsWindow() {
             component="nav"
             aria-label={t('settings.navigationAria')}
             disablePadding
-            sx={{ px: 1, py: 1.5, flex: 1, minHeight: 0, overflowY: 'auto' }}
+            sx={{ p: 1.25, flex: 1, minHeight: 0, overflowY: 'auto' }}
           >
             {navigation.map((item) => {
               const label = t(item.labelKey);
@@ -235,7 +235,7 @@ export default function SettingsWindow() {
                   sx={{
                     borderRadius: '8px',
                     mb: 0.25,
-                    minHeight: 39,
+                    minHeight: 38,
                     px: 1.25,
                     py: 0.5,
                     '&.Mui-selected': {
@@ -251,9 +251,9 @@ export default function SettingsWindow() {
                     slotProps={{
                       primary: {
                         sx: {
-                          fontSize: 13,
+                          fontSize: 14,
                           lineHeight: 1.35,
-                          fontWeight: activeSection === item.id ? 700 : 500,
+                          fontWeight: activeSection === item.id ? 650 : 500,
                         },
                       },
                     }}
@@ -268,7 +268,7 @@ export default function SettingsWindow() {
               <Box
                 component="section"
                 aria-label={t('feature.selected')}
-                sx={{ px: 1.25, py: 2, flexShrink: 0 }}
+                sx={{ p: 1, flexShrink: 0 }}
               >
                 <AccountSelector sidebar />
               </Box>
@@ -280,15 +280,20 @@ export default function SettingsWindow() {
           component="section"
           ref={content}
           aria-label={t('settings.contentAria')}
-          sx={{ flex: 1, minWidth: 0, overflow: 'auto', bgcolor: 'background.paper' }}
+          sx={{
+            flex: 1,
+            minWidth: 0,
+            overflow: 'auto',
+            bgcolor: activeTheme === 'dark' ? '#181a1c' : '#f8f9fa',
+          }}
         >
           <Box
             sx={{
               width: '100%',
-              maxWidth: activeSection === 'trends' ? 980 : activeSection === 'accounts' ? 1000 : 680,
+              maxWidth: activeSection === 'trends' ? 980 : activeSection === 'accounts' ? 1000 : 760,
               mx: 'auto',
-              px: { xs: 2.5, md: 3.5 },
-              py: { xs: 2.5, md: 3 },
+              px: { xs: 2.25, md: 3 },
+              py: 2,
             }}
           >
             {settingsLoadState === 'loading' && <LinearProgress sx={{ mb: 2 }} />}

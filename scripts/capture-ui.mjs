@@ -91,12 +91,20 @@ try {
     assert.equal(await nav.count(), sections.length);
     const content = page.locator('main > section').last();
     for (const [idx, name] of sections.entries()) {
-      const width = name === 'trends' ? 800 : 850;
+      const redesigned = name === 'display' || name === 'notifications';
+      const width = redesigned ? 880 : name === 'trends' ? 800 : 850;
+      if (redesigned) {
+        await page.emulateMedia({ colorScheme: 'dark' });
+        await page.goto(origin + '/?window=settings&lang=' + lang + '&theme=system');
+      } else if (name === 'refresh') {
+        await page.emulateMedia({ colorScheme: 'light' });
+        await page.goto(origin + '/?window=settings&lang=' + lang);
+      }
       if (name === 'trends') {
         await page.clock.setFixedTime(new Date('2026-12-27T21:24:00+08:00'));
         await page.goto(origin + '/?window=settings&lang=' + lang + '&theme=dark&preview');
       }
-      await page.setViewportSize({ width, height: 560 });
+      await page.setViewportSize({ width, height: redesigned ? 660 : 560 });
       await nav.nth(idx).click();
       await page.locator('nav [aria-current="page"]').waitFor();
       if (name === 'trends') {
@@ -109,6 +117,8 @@ try {
           .first()
           .waitFor();
       if (name === 'notifications') await page.getByRole('spinbutton').first().waitFor();
+      if (name === 'display') await page.getByText(/120.3 MB/).waitFor();
+      if (redesigned) await page.locator('[data-theme-mode="dark"]').waitFor();
       await page.evaluate(() => globalThis.document.fonts.ready);
       const height = await content.evaluate((el) => Math.ceil(el.scrollHeight));
       await page.setViewportSize({ width, height });

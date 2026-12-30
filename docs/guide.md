@@ -1,4 +1,4 @@
-# CodexUsageBar v0.12.0 guide
+# CodexUsageBar v0.13.0 guide
 
 [README](../README.md) · [简体中文](guide-zh.md) · [Architecture](architecture.md) · [IPC reference](ipc.md) · [Screenshot instructions](screenshots.md)
 
@@ -25,7 +25,7 @@ Expand **Account details**. **Profile** lists the login method, user and account
 
 ## Read the tray and control the widget
 
-Left-click the tray icon to show the widget. Right-click to see the selected account’s masked email, plan and quota windows, open Settings or quit. A weekly row looks like this.
+Left-click the tray icon to show the widget. Right-click to see the selected account’s masked email, plan and quota windows, open Settings or quit. The macOS menu shows remaining percentages and bars. Orange indicates a balance at or below 20% or below the suggested target. The color does not change notification thresholds. Windows lists the same values as text.
 
 > Weekly limit · 93% remaining · Target ≥ 71% · resets 2026/12/18
 
@@ -33,13 +33,13 @@ Left-click the tray icon to show the widget. Right-click to see the selected acc
 
 The tray recalculates locally as the rounded target changes, including in lightweight mode. It shows targets for active five-hour and weekly windows with valid start and reset times. Weekly dates use local `YYYY/MM/DD`. Short windows show `HH:mm` for today and include the date on other days. Actual balances change on successful usage reads.
 
-- **Display** controls language, theme, always-on-top and the position and size lock. Enter lightweight mode immediately or set a timer for when both windows are hidden (10 minutes by default). Reopening a window cancels the timer. Lightweight mode releases both WebViews while Rust keeps monitoring. The tray can recreate either window and shows the latest memory measurement and its scope when available.
+- Select **System**, **Light** or **Dark** under **Display → Appearance**. Set the language separately. **Window behavior** controls always-on-top and the position and size lock. Enter lightweight mode immediately or set a timer for when both windows are hidden (10 minutes by default). Reopening a window cancels the timer. Lightweight mode releases both WebViews while Rust keeps monitoring. Reopen Settings from the tray to see the last memory change in **Display → Lightweight mode**. Hover over ⓘ for the scope of the measurement.
 - **Startup** controls autostart, silent startup and closing to the tray. Settings hides on close. Closing the widget hides it by default or exits if close-to-tray is disabled. Tray **Quit** stops the app and all background tasks.
 - **Data & refresh** offers 1, 3, 5, 10 or 30 minutes between reads, initially 1 minute. After failures the delay grows through 1, 3, 5, 10 and 30 minutes, then stays at 30 until success. The last good snapshot is marked stale. **Refresh** bypasses the wait. Success restores the selected interval.
 
 ## Set up alerts
 
-In **Settings → Notifications**, turn on **Enable system notifications**, grant OS permission and try **Send test notification**. The master switch starts off. Individual rules start on and can be configured ahead of time. If system notifications are already on when you upgrade, the new expiry rule starts on too. You can turn it off separately.
+In **Settings → Notifications**, turn on **Enable system notifications**, grant OS permission and select **Send test notification** at the top right. Expand **Alert types → Quota and credit alerts** to adjust the thresholds. The master switch starts off. Individual rules start on and can be configured ahead of time. If system notifications are already on when you upgrade, the new expiry rule starts on too. You can turn it off separately.
 
 ### Reset-credit expiry
 
@@ -119,11 +119,11 @@ Look under `src-tauri/target/release/bundle/nsis/` or `dmg/`. Check the Windows 
 
 ## Publish a stable release
 
-1. Align `package.json`, `src-tauri/Cargo.toml`, the app entry in `src-tauri/Cargo.lock` and `src-tauri/tauri.conf.json`. Add bilingual notes in [`docs/releases/v0.12.0.md`](releases/v0.12.0.md). Review the [screenshots](screenshots.md) using synthetic accounts and run the checks above.
+1. Align `package.json`, `src-tauri/Cargo.toml`, the app entry in `src-tauri/Cargo.lock` and `src-tauri/tauri.conf.json`. Add bilingual notes in [`docs/releases/v0.13.0.md`](releases/v0.13.0.md). Review the [screenshots](screenshots.md) using synthetic accounts and run the checks above.
 2. Merge into `master` and run `git push origin master`. Wait for [build-and-release](../.github/workflows/build.yml) to pass on that exact commit. Branch CI validates and builds unsigned installers for Windows x64 and ARM64, Intel Mac and Apple silicon.
-3. Tag only the validated commit. For v0.12.0, with `master` still at that commit, run `git tag -a v0.12.0 master -m "CodexUsageBar v0.12.0"` then `git push origin v0.12.0`. Stable releases use `vX.Y.Z`. Signing steps use the GitHub Actions secret `TAURI_SIGNING_PRIVATE_KEY` and, for an encrypted key, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+3. Tag only the validated commit. For v0.13.0, with `master` still at that commit, run `git tag -a v0.13.0 master -m "CodexUsageBar v0.13.0"` then `git push origin v0.13.0`. Stable releases use `vX.Y.Z`. Signing steps use the GitHub Actions secret `TAURI_SIGNING_PRIVATE_KEY` and, for an encrypted key, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 4. Follow the tag workflow. It checks the 14 nonempty build assets, generates `latest.json` and verifies four updater signatures against the embedded public key. It creates or resumes a draft and publishes only after all **15 assets** match. It refuses to overwrite a published release.
-5. Check the public release with `gh release view v0.12.0 --json isDraft,isPrerelease,assets,url`. Verify the [stable manifest](https://github.com/creamtea47/codex-usage-bar/releases/latest/download/latest.json) has the released version and all four platform entries. Use a new patch version for fixes after publication.
+5. Check the public release with `gh release view v0.13.0 --json isDraft,isPrerelease,assets,url`. Verify the [stable manifest](https://github.com/creamtea47/codex-usage-bar/releases/latest/download/latest.json) has the released version and all four platform entries. Use a new patch version for fixes after publication.
 
 | Assets for x64 and arm64 | Count |
 |---|---:|

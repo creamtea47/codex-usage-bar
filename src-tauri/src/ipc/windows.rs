@@ -1,5 +1,4 @@
 use crate::app::lightweight;
-use crate::app::state::resolved_language;
 use crate::app::state::AppState;
 use crate::infra::desktop::MAIN_WINDOW_LABEL;
 use crate::infra::desktop::SETTINGS_WINDOW_LABEL;
@@ -46,14 +45,10 @@ pub(crate) fn mark_main_size_manual(
 #[tauri::command]
 pub fn get_lightweight_measurement(
     window: WebviewWindow,
-    app: AppHandle,
-) -> Result<Option<String>, String> {
+    runtime: State<'_, lightweight::Runtime>,
+) -> Result<Option<lightweight::Measurement>, String> {
     require_window_label(&window, SETTINGS_WINDOW_LABEL)?;
-    let prefs = app.state::<Arc<AppState>>().current_settings();
-    Ok(lightweight::summary(
-        &app,
-        resolved_language(prefs.language),
-    ))
+    Ok(runtime.measurement())
 }
 
 #[tauri::command]

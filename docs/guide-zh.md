@@ -1,4 +1,4 @@
-# CodexUsageBar v0.12.0 使用与开发指南
+# CodexUsageBar v0.13.0 使用与开发指南
 
 [返回首页](../README-zh.md) · [English](guide.md) · [工程架构](architecture.md) · [IPC 参考](ipc.md) · [截图指南](screenshots.md)
 
@@ -25,7 +25,7 @@
 
 ## 看懂托盘与主卡
 
-左键点击托盘图标可显示主卡。右键菜单列出当前查看账号的脱敏邮箱、套餐和各额度窗口，也能打开设置或退出。周限额行示例如下。
+左键点击托盘图标可显示主卡。右键菜单列出当前查看账号的脱敏邮箱、套餐和各额度窗口，也能打开设置或退出。macOS 菜单用进度条和百分比展示剩余额度，剩余不超过 20% 或低于建议值时显示橙色。颜色不改变通知阈值。Windows 菜单按行显示同一组数据。
 
 > 周限额 · 剩余 93% · 建议 ≥ 71% · 2026/12/18 重置
 
@@ -33,13 +33,13 @@
 
 托盘按本地时钟更新建议值，轻量模式下也会继续计算，无需额外联网。只有起止时间有效且处于当前周期的 5 小时和周限额会显示建议值。周限额使用本地日期 `YYYY/MM/DD`。短周期当天重置只显示 `HH:mm`，跨日时加上日期。实际剩余量随用量刷新成功而更新。
 
-- **显示**可设置语言、主题、始终置顶及锁定位置与大小。可以立即进入轻量模式，也可设置两个窗口都隐藏多久后自动进入，默认 10 分钟。重新打开任一窗口会取消倒计时。轻量模式释放两个 WebView，Rust 继续监测。托盘可重建窗口，有测量结果时还会显示内存变化和测量范围。
+- 在**显示 → 外观**中点选跟随系统、浅色或深色预览图，并单独设置语言。在**窗口行为**中设置始终置顶、锁定位置与大小。可以立即进入轻量模式，也可设置两个窗口都隐藏多久后自动进入，默认 10 分钟。重新打开任一窗口会取消倒计时。轻量模式释放两个 WebView，Rust 继续监测。从托盘重新打开设置后，可在**显示 → 轻量模式**查看上次内存变化。将指针悬停在 ⓘ 上可查看测量范围。
 - **启动**可分别设置开机启动、静默启动和关闭时最小化到托盘。关闭设置窗口只会隐藏它。关闭主卡默认隐藏到托盘，关闭该选项后则直接退出。托盘中的**退出**会停止所有后台任务。
 - **数据与刷新**可选每 1、3、5、10 或 30 分钟刷新一次，默认 1 分钟。连续失败时依次等待 1、3、5、10、30 分钟，之后保持 30 分钟。界面会标明正在显示上次成功读取的额度。点击**刷新**可立即重试，成功后恢复原间隔。
 
 ## 设置提醒
 
-在**设置 → 通知**中打开**启用系统通知**，允许系统发送通知，再点击**发送测试通知**。总开关默认关闭，各项提醒规则默认开启，可提前配置。升级前已启用系统通知的用户，升级后会默认收到重置卡到期提醒，可单独关闭这一项。
+在**设置 → 通知**中打开**启用系统通知**，允许系统发送通知，再点击右上角的**发送测试通知**。展开**提醒内容 → 额度与到账提醒**可以调整阈值。总开关默认关闭，各项提醒规则默认开启，可提前配置。升级前已启用系统通知的用户，升级后会默认收到重置卡到期提醒，可单独关闭这一项。
 
 ### 重置卡到期提醒
 
@@ -119,11 +119,11 @@ pnpm exec tauri build --bundles dmg --no-sign --ci --config src-tauri/tauri.unsi
 
 ## 发布稳定版
 
-1. 同步 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 的应用条目及 `src-tauri/tauri.conf.json` 中的版本。编写双语说明 [`docs/releases/v0.12.0.md`](releases/v0.12.0.md)。使用模拟账号按[截图指南](screenshots.md)核对界面，并完成上述检查。
+1. 同步 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 的应用条目及 `src-tauri/tauri.conf.json` 中的版本。编写双语说明 [`docs/releases/v0.13.0.md`](releases/v0.13.0.md)。使用模拟账号按[截图指南](screenshots.md)核对界面，并完成上述检查。
 2. 合并至 `master` 并执行 `git push origin master`。等待该提交的 [build-and-release](../.github/workflows/build.yml) 全部通过。分支 CI 会在 Windows x64、Windows ARM64、Intel Mac 和 Apple 芯片 Mac 上验证并构建无签名安装包。
-3. 仅给已验证的提交打标签。以 v0.12.0 为例，确认 `master` 仍指向该提交后执行 `git tag -a v0.12.0 master -m "CodexUsageBar v0.12.0"`，再执行 `git push origin v0.12.0`。稳定版标签格式为 `vX.Y.Z`。签名步骤从 GitHub Actions 密钥读取 `TAURI_SIGNING_PRIVATE_KEY`，加密私钥还需 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。
+3. 仅给已验证的提交打标签。以 v0.13.0 为例，确认 `master` 仍指向该提交后执行 `git tag -a v0.13.0 master -m "CodexUsageBar v0.13.0"`，再执行 `git push origin v0.13.0`。稳定版标签格式为 `vX.Y.Z`。签名步骤从 GitHub Actions 密钥读取 `TAURI_SIGNING_PRIVATE_KEY`，加密私钥还需 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。
 4. 跟踪标签工作流。它先检查 14 个非空构建产物，生成 `latest.json`，再用内置公钥校验 4 个更新包签名。工作流会创建或续用草稿，核对全部 **15 个附件**后发布，拒绝覆盖已发布的版本。
-5. 用 `gh release view v0.12.0 --json isDraft,isPrerelease,assets,url` 核实公开发布结果。确认[稳定版更新清单](https://github.com/creamtea47/codex-usage-bar/releases/latest/download/latest.json)中的版本和四个平台条目。已发布版本如需修复，请递增补丁版本号。
+5. 用 `gh release view v0.13.0 --json isDraft,isPrerelease,assets,url` 核实公开发布结果。确认[稳定版更新清单](https://github.com/creamtea47/codex-usage-bar/releases/latest/download/latest.json)中的版本和四个平台条目。已发布版本如需修复，请递增补丁版本号。
 
 | x64、arm64 两种架构的附件 | 数量 |
 |---|---:|

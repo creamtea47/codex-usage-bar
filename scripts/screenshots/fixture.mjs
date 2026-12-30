@@ -121,8 +121,9 @@ const settings = {
   language: zh ? 'zh-CN' : 'en',
   theme: options.get('theme') ?? 'light',
   autoLightweight: true,
+  lightweightMinutes: 1,
   silentStartup: true,
-  notifications: { ...defaultSettings.notifications, enabled: true, quietHoursEnabled: true },
+  notifications: { ...defaultSettings.notifications, enabled: true, quietHoursEnabled: false },
 };
 
 // One weekly reset and two cycles. All samples and identifiers are fictitious.
@@ -298,7 +299,7 @@ export async function invoke(command, args) {
     case 'account_login_pending':
       return false;
     case 'get_lightweight_measurement':
-      return null;
+      return { status: 'ready', before: 256_700_000, after: 136_400_000, includesWebviews: true };
     case 'get_usage_history':
       return history(args.request);
     case 'get_usage_analytics':

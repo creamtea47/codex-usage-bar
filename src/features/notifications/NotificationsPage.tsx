@@ -1,7 +1,5 @@
-import AddRoundedIcon from '@mui/icons-material/AddRounded';
-import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
+import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
 import NotificationsOutlinedIcon from '@mui/icons-material/NotificationsOutlined';
-import RemoveRoundedIcon from '@mui/icons-material/RemoveRounded';
 import {
   Box,
   Button,
@@ -9,16 +7,17 @@ import {
   CircularProgress,
   Collapse,
   Divider,
-  IconButton,
   Paper,
+  Select,
   Stack,
   TextField,
   Typography,
 } from '@mui/material';
 import { useId, useState } from 'react';
-import { SwitchRow } from '@/shared/SwitchRow';
 import { useTranslation } from 'react-i18next';
 import type { NotificationSettings } from '@/contracts/settings';
+import { NumberStepper } from '@/shared/NumberStepper';
+import { SwitchRow } from '@/shared/SwitchRow';
 
 type RuleKey = Extract<keyof NotificationSettings, `${string}Enabled`>;
 
@@ -32,87 +31,29 @@ export interface NotificationsPageProps {
   onSendTest: () => Promise<void>;
 }
 
-interface NumberFieldProps {
-  label: string;
-  value: number;
-  disabled: boolean;
-  onSave: (value: number) => Promise<boolean>;
-  stepper?: boolean;
-}
+const panel = {
+  px: 1.75,
+  bgcolor: 'background.paper',
+  borderColor: 'divider',
+  borderRadius: '10px',
+  '& .MuiTypography-body2': { fontSize: 14 },
+};
 
-/** Keep incomplete edits local. A rejected write always returns to the confirmed value. */
-function NumberField({ label, value, disabled, onSave, stepper }: NumberFieldProps) {
-  const { t } = useTranslation();
-  const [edit, setEdit] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-  const min = stepper ? 1 : 0;
-  const max = stepper ? 30 : 100;
-  const save = async (text: string) => {
-    if (pending || disabled || !text.trim() || !Number.isFinite(Number(text))) {
-      setEdit(null);
-      return;
-    }
-    const next = Math.min(max, Math.max(min, Math.round(Number(text))));
-    if (next === value) {
-      setEdit(null);
-      return;
-    }
-    setEdit(String(next));
-    setPending(true);
-    try {
-      await onSave(next);
-    } finally {
-      setPending(false);
-      setEdit(null);
-    }
-  };
-  const change = (delta: number) => (
-    <IconButton
-      size="small"
-      aria-label={t(delta < 0 ? 'settings.notifications.decrement' : 'settings.notifications.increment')}
-      onMouseDown={(event) => event.preventDefault()}
-      disabled={disabled || pending || (delta < 0 ? value <= min : value >= max)}
-      onClick={() => void save(String(Number(edit || value) + delta))}
-    >
-      {delta < 0 ? <RemoveRoundedIcon fontSize="small" /> : <AddRoundedIcon fontSize="small" />}
-    </IconButton>
-  );
-  return (
-    <TextField
-      label={stepper ? undefined : label}
-      size="small"
-      type="number"
-      value={edit ?? value}
-      disabled={disabled || pending}
-      onChange={(event) => setEdit(event.target.value)}
-      onBlur={(event) => void save(event.target.value)}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' && event.target instanceof HTMLInputElement) event.target.blur();
-        if (event.key === 'Escape') setEdit(null);
-      }}
-      sx={
-        stepper
-          ? {
-              width: 119,
-              '& input': {
-                textAlign: 'center',
-                px: 0,
-                appearance: 'textfield',
-                fontVariantNumeric: 'tabular-nums',
-              },
-              '& input::-webkit-inner-spin-button, & input::-webkit-outer-spin-button': {
-                WebkitAppearance: 'none',
-              },
-            }
-          : { width: '100%', maxWidth: 300 }
-      }
-      slotProps={{
-        htmlInput: { 'aria-label': label, min, max, step: 1 },
-        input: stepper ? { sx: { px: 0.5 }, startAdornment: change(-1), endAdornment: change(1) } : undefined,
-      }}
-    />
-  );
-}
+const standaloneRule = {
+  ...panel,
+  py: 1.75,
+  display: 'grid',
+  '& .MuiTypography-body2': { fontSize: 15, fontWeight: 700 },
+};
+
+const optionRow = {
+  display: 'grid',
+  gridTemplateColumns: 'minmax(0, 1fr) auto',
+  alignItems: 'center',
+  gap: 1,
+  py: 0.75,
+  '& .MuiTypography-body2': { fontWeight: 500 },
+};
 
 function ExpiryOptions({
   notifications,
@@ -120,29 +61,40 @@ function ExpiryOptions({
   onUpdate,
 }: Pick<NotificationsPageProps, 'notifications' | 'disabled' | 'onUpdate'>) {
   const { t } = useTranslation();
-  const repeat = notifications.resetCreditExpiryRepeatHours;
+  const repeatId = useId();
   return (
-    <Box sx={{ mt: 1 }}>
-      <Stack direction="row" sx={{ flexWrap: 'wrap', alignItems: 'center', columnGap: 2.5, rowGap: 1.5 }}>
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-          <Typography variant="body2">{t('settings.notifications.lead')}</Typography>
-          <NumberField
-            stepper
-            label={t('settings.notifications.leadDays')}
-            disabled={disabled}
-            value={notifications.resetCreditExpiryDays}
-            onSave={(resetCreditExpiryDays) => onUpdate({ resetCreditExpiryDays })}
-          />
-          <Typography variant="body2">{t('settings.notifications.days')}</Typography>
-        </Stack>
-        <TextField
-          select
-          size="small"
-          label={t('settings.notifications.repeat')}
+    <Box sx={{ ml: 3, mt: 0.75 }}>
+      <Box sx={optionRow}>
+        <Typography variant="body2">{t('settings.notifications.lead')}</Typography>
+        <NumberStepper
+          label={t('settings.notifications.leadDays')}
+          increment={t('settings.notifications.increment')}
+          decrement={t('settings.notifications.decrement')}
+          unit={(n) => t(n === 1 ? 'settings.notifications.day' : 'settings.notifications.days')}
+          min={1}
+          max={30}
           disabled={disabled}
-          sx={{ minWidth: 144, flex: '1 1 auto', maxWidth: 220 }}
-          value={repeat}
-          slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
+          value={notifications.resetCreditExpiryDays}
+          onSave={(resetCreditExpiryDays) => onUpdate({ resetCreditExpiryDays })}
+        />
+      </Box>
+      <Divider />
+      <Box sx={optionRow}>
+        <Typography component="label" htmlFor={repeatId} variant="body2">
+          {t('settings.notifications.repeat')}
+        </Typography>
+        <Select
+          native
+          id={repeatId}
+          size="small"
+          disabled={disabled}
+          sx={{
+            width: 152,
+            height: 31,
+            '& select': { py: 0.5 },
+            '& .MuiOutlinedInput-notchedOutline': { borderColor: 'divider' },
+          }}
+          value={notifications.resetCreditExpiryRepeatHours}
           onChange={(e) => void onUpdate({ resetCreditExpiryRepeatHours: Number(e.target.value) })}
         >
           <option value={0}>{t('settings.notifications.once')}</option>
@@ -162,11 +114,8 @@ function ExpiryOptions({
               </option>
             ))}
           </optgroup>
-        </TextField>
-      </Stack>
-      <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: 'block' }}>
-        {t('settings.notifications.expiryHelp')}
-      </Typography>
+        </Select>
+      </Box>
     </Box>
   );
 }
@@ -192,91 +141,122 @@ export default function NotificationsPage({
       onChange={(next) => void onUpdate({ [key]: next })}
     />
   );
+  const threshold = (key: 'lowQuotaThresholdPercent' | 'paceDeficitThresholdPercent', name: string) => (
+    <Box sx={{ ...optionRow, ml: 3 }}>
+      <Typography variant="body2">{name}</Typography>
+      <NumberStepper
+        label={name}
+        increment={t('settings.notifications.increaseThreshold', { name })}
+        decrement={t('settings.notifications.decreaseThreshold', { name })}
+        min={0}
+        max={100}
+        disabled={disabled}
+        value={n[key]}
+        onSave={(value) => onUpdate({ [key]: value })}
+      />
+    </Box>
+  );
+  const scope = t('settings.notifications.subtitle');
   return (
     <Stack component="section" spacing={1.75} aria-labelledby="notifications-page-title">
-      <Box>
-        <Typography id="notifications-page-title" component="h1" variant="h5" sx={{ fontWeight: 800 }}>
+      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }}>
+        <Typography id="notifications-page-title" component="h1" variant="h5" sx={{ fontWeight: 700 }}>
           {t('settings.notifications.title')}
         </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-          {t('settings.notifications.subtitle')}
+        <Button
+          disabled={disabled || !n.enabled || isSendingTestNotification || isSaving}
+          startIcon={
+            isSendingTestNotification ? (
+              <CircularProgress color="inherit" size={16} />
+            ) : (
+              <NotificationsOutlinedIcon />
+            )
+          }
+          variant="outlined"
+          onClick={() => void onSendTest()}
+        >
+          {t('settings.notifications.test')}
+        </Button>
+      </Stack>
+
+      <Paper variant="outlined" sx={standaloneRule}>
+        <SwitchRow
+          label={t('settings.notifications.enabled')}
+          detail={n.enabled ? scope : `${scope} ${t('settings.notifications.enabledDescription')}`}
+          checked={n.enabled}
+          disabled={disabled}
+          onChange={(next) => void onSetEnabled(next)}
+        />
+      </Paper>
+
+      <Paper variant="outlined" sx={panel}>
+        <Typography component="h2" variant="subtitle1" sx={{ fontSize: 15, fontWeight: 700, py: 1.25 }}>
+          {t('settings.notifications.contentGroup')}
         </Typography>
-      </Box>
-      <Paper variant="outlined">
-        <Box sx={{ px: 2, py: 1.4 }}>
-          <SwitchRow
-            label={t('settings.notifications.enabled')}
-            detail={!n.enabled ? t('settings.notifications.enabledDescription') : undefined}
-            checked={n.enabled}
-            disabled={disabled}
-            onChange={(next) => void onSetEnabled(next)}
-          />
-        </Box>
         <Divider />
         <ButtonBase
           aria-expanded={expanded}
           aria-controls={groupId}
           onClick={() => setExpanded(!expanded)}
           sx={{
-            width: '100%',
+            width: 'calc(100% + 12px)',
             justifyContent: 'space-between',
-            px: 2,
-            py: 1.6,
+            mx: -0.75,
+            px: 0.75,
+            py: 1.5,
+            borderRadius: '6px',
             '&:hover, &:focus-visible': { bgcolor: 'action.hover' },
           }}
         >
-          <Typography variant="body2" sx={{ fontWeight: 650 }}>
+          <Typography component="span" variant="body2" sx={{ fontWeight: 650 }}>
             {t('settings.notifications.quotaGroup')}
           </Typography>
-          <ExpandMoreRoundedIcon sx={{ mr: 1, transform: expanded ? 'rotate(180deg)' : undefined }} />
+          <ChevronRightRoundedIcon
+            fontSize="small"
+            sx={{ transform: expanded ? 'rotate(90deg)' : undefined }}
+          />
         </ButtonBase>
-        <Collapse in={expanded} id={groupId}>
-          <Stack spacing={1.5} sx={{ px: 2, pb: 1.5 }}>
-            {rule(
-              'lowQuotaEnabled',
-              t('settings.notifications.lowQuota'),
-              t('settings.notifications.lowQuotaDescription'),
-            )}
-            <NumberField
-              label={t('settings.notifications.lowQuotaThreshold')}
-              value={n.lowQuotaThresholdPercent}
-              disabled={disabled}
-              onSave={(lowQuotaThresholdPercent) => onUpdate({ lowQuotaThresholdPercent })}
-            />
-            {rule(
-              'paceEnabled',
-              t('settings.notifications.pace'),
-              t('settings.notifications.paceDescription'),
-            )}
-            <NumberField
-              label={t('settings.notifications.paceThreshold')}
-              value={n.paceDeficitThresholdPercent}
-              disabled={disabled}
-              onSave={(paceDeficitThresholdPercent) => onUpdate({ paceDeficitThresholdPercent })}
-            />
-            {rule(
-              'resetEnabled',
-              t('settings.notifications.reset'),
-              t('settings.notifications.resetDescription'),
-            )}
-            {rule(
-              'resetCreditEnabled',
-              t('settings.notifications.resetCredit'),
-              t('settings.notifications.resetCreditDescription'),
-            )}
-            {rule('extraCreditEnabled', t('feature.extraCreditEnabled'))}
-          </Stack>
-        </Collapse>
+        <Box id={groupId}>
+          <Collapse in={expanded} unmountOnExit>
+            <Stack divider={<Divider />} spacing={1} sx={{ pl: 3, pb: 1.25 }}>
+              <Box>
+                {rule(
+                  'lowQuotaEnabled',
+                  t('settings.notifications.lowQuota'),
+                  t('settings.notifications.lowQuotaDescription'),
+                )}
+                {threshold('lowQuotaThresholdPercent', t('settings.notifications.lowQuotaThreshold'))}
+              </Box>
+              <Box>
+                {rule(
+                  'paceEnabled',
+                  t('settings.notifications.pace'),
+                  t('settings.notifications.paceDescription'),
+                )}
+                {threshold('paceDeficitThresholdPercent', t('settings.notifications.paceThreshold'))}
+              </Box>
+              {rule(
+                'resetEnabled',
+                t('settings.notifications.reset'),
+                t('settings.notifications.resetDescription'),
+              )}
+              {rule(
+                'resetCreditEnabled',
+                t('settings.notifications.resetCredit'),
+                t('settings.notifications.resetCreditDescription'),
+              )}
+              {rule('extraCreditEnabled', t('feature.extraCreditEnabled'))}
+            </Stack>
+          </Collapse>
+        </Box>
         <Divider />
-        <Box
-          sx={{
-            px: 2,
-            py: 1.25,
-            bgcolor: n.resetCreditExpiryEnabled && n.enabled ? 'action.selected' : undefined,
-          }}
-        >
-          {rule('resetCreditExpiryEnabled', t('settings.notifications.expiry'))}
-          <Collapse in={n.resetCreditExpiryEnabled}>
+        <Box sx={{ pt: 1.25, pb: 1, display: 'grid' }}>
+          {rule(
+            'resetCreditExpiryEnabled',
+            t('settings.notifications.expiry'),
+            t('settings.notifications.expiryHelp'),
+          )}
+          <Collapse in={n.resetCreditExpiryEnabled} unmountOnExit>
             <ExpiryOptions
               notifications={n}
               disabled={disabled || !n.resetCreditExpiryEnabled}
@@ -285,62 +265,47 @@ export default function NotificationsPage({
           </Collapse>
         </Box>
         <Divider />
-        <Box sx={{ px: 2, py: 1.5 }}>
+        <Box sx={{ py: 1.25, display: 'grid' }}>
           {rule(
             'connectionEnabled',
             t('settings.notifications.network'),
             t('settings.notifications.networkHelp'),
           )}
         </Box>
-        <Divider />
-        <Box sx={{ px: 2, py: 1.5 }}>
-          {rule(
-            'quietHoursEnabled',
-            t('settings.notifications.quietHours'),
-            t('settings.notifications.quietHoursDescription'),
-          )}
-          <Collapse in={n.quietHoursEnabled}>
-            <Stack direction="row" spacing={1.5} sx={{ pt: 1.75 }}>
-              {(['quietHoursStart', 'quietHoursEnd'] as const).map((key) => (
-                <TextField
-                  key={key + n[key]}
-                  fullWidth
-                  type="time"
-                  size="small"
-                  label={t(
-                    key === 'quietHoursStart'
-                      ? 'settings.notifications.quietStart'
-                      : 'settings.notifications.quietEnd',
-                  )}
-                  defaultValue={n[key]}
-                  disabled={disabled || !n.quietHoursEnabled}
-                  onBlur={async ({ target }) => {
-                    const value = target.value;
-                    if (value === n[key]) return;
-                    if (!value || !(await onUpdate({ [key]: value }))) target.value = n[key];
-                  }}
-                  slotProps={{ inputLabel: { shrink: true } }}
-                />
-              ))}
-            </Stack>
-          </Collapse>
-        </Box>
       </Paper>
-      <Button
-        disabled={disabled || !n.enabled || isSendingTestNotification || isSaving}
-        startIcon={
-          isSendingTestNotification ? (
-            <CircularProgress color="inherit" size={16} />
-          ) : (
-            <NotificationsOutlinedIcon />
-          )
-        }
-        sx={{ alignSelf: 'flex-start' }}
-        variant="outlined"
-        onClick={() => void onSendTest()}
-      >
-        {t('settings.notifications.test')}
-      </Button>
+
+      <Paper variant="outlined" sx={standaloneRule}>
+        {rule(
+          'quietHoursEnabled',
+          t('settings.notifications.quietHours'),
+          t('settings.notifications.quietHoursDescription'),
+        )}
+        <Collapse in={n.quietHoursEnabled} unmountOnExit>
+          <Box sx={{ display: 'flex', gap: 1.5, pt: 1.75, flexWrap: 'wrap' }}>
+            {(['quietHoursStart', 'quietHoursEnd'] as const).map((key) => (
+              <TextField
+                key={key + n[key]}
+                sx={{ flex: '1 1 140px' }}
+                type="time"
+                size="small"
+                label={t(
+                  key === 'quietHoursStart'
+                    ? 'settings.notifications.quietStart'
+                    : 'settings.notifications.quietEnd',
+                )}
+                defaultValue={n[key]}
+                disabled={disabled || !n.quietHoursEnabled}
+                onBlur={async ({ target }) => {
+                  const value = target.value;
+                  if (value === n[key]) return;
+                  if (!value || !(await onUpdate({ [key]: value }))) target.value = n[key];
+                }}
+                slotProps={{ inputLabel: { shrink: true } }}
+              />
+            ))}
+          </Box>
+        </Collapse>
+      </Paper>
     </Stack>
   );
 }

@@ -4,7 +4,6 @@ use crate::app::windows::restore_settings_window;
 use crate::app::windows::settings_window_title;
 
 use crate::app::state::AppState;
-use crate::domain::settings::Language;
 use crate::infra::desktop::MAIN_WINDOW_LABEL;
 use serde::Serialize;
 use std::{
@@ -27,50 +26,6 @@ pub struct Measurement {
     includes_webviews: bool,
 }
 
-impl Measurement {
-    fn summary(&self, zh: bool) -> Option<String> {
-        let message = match self.status {
-            "measuring" => {
-                if zh {
-                    "正在测量内存…"
-                } else {
-                    "Measuring memory…"
-                }
-            }
-            "interrupted" => {
-                if zh {
-                    "窗口已重开，测量中断"
-                } else {
-                    "Window reopened; measurement interrupted"
-                }
-            }
-            "unavailable" => {
-                if zh {
-                    "内存数据不可用"
-                } else {
-                    "Memory data unavailable"
-                }
-            }
-            "ready" => {
-                let before = self.before? as f64 / 1e6;
-                let after = self.after? as f64 / 1e6;
-                let scope = match (zh, self.includes_webviews) {
-                    (true, true) => "含界面进程",
-                    (true, false) => "仅主进程",
-                    (false, true) => "includes WebViews",
-                    (false, false) => "main process only",
-                };
-                return Some(format!(
-                    "{before:.1} MB → {after:.1} MB ({:+.1} MB · {scope})",
-                    after - before
-                ));
-            }
-            _ => return None,
-        };
-        Some(message.into())
-    }
-}
-
 #[derive(Default)]
 pub struct Runtime {
     generation: AtomicU64,
@@ -79,16 +34,11 @@ pub struct Runtime {
     last: Mutex<Measurement>,
 }
 
-pub(crate) fn summary(app: &AppHandle, language: Language) -> Option<String> {
-    app.try_state::<Runtime>()?
-        .last
-        .lock()
-        .ok()?
-        .summary(language == Language::ZhCn)
-}
-
-pub(crate) fn refresh_tray(app: &AppHandle) {
-    crate::app::tray::update_menu(app);
+impl Runtime {
+    pub(crate) fn measurement(&self) -> Option<Measurement> {
+        let last = self.last.lock().unwrap_or_else(|e| e.into_inner());
+        (!last.status.is_empty()).then(|| last.clone())
+    }
 }
 
 pub(crate) fn on_open(app: &AppHandle) {
@@ -98,8 +48,6 @@ pub(crate) fn on_open(app: &AppHandle) {
     let mut last = rt.last.lock().unwrap_or_else(|v| v.into_inner());
     if last.status == "measuring" {
         last.status = "interrupted";
-        drop(last);
-        refresh_tray(app);
     }
 }
 
@@ -363,11 +311,9 @@ pub(crate) async fn enter(app: &AppHandle) -> Result<(), String> {
     .await;
     if closed.is_err() {
         rt.last.lock().unwrap_or_else(|v| v.into_inner()).status = "unavailable";
-        refresh_tray(app);
         return Err("windowDestroy".into());
     }
     crate::infra::desktop::sync_platform_visibility(app);
-    refresh_tray(app);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(3)).await;
@@ -395,8 +341,30 @@ pub(crate) async fn enter(app: &AppHandle) -> Result<(), String> {
             return;
         }
         *last = result;
-        drop(last);
-        refresh_tray(&app);
     });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_get_raw_measurements_without_localized_text_or_process_ids() {
+        let rt = Runtime::default();
+        assert!(rt.measurement().is_none());
+        *rt.last.lock().unwrap() = Measurement {
+            status: "ready",
+            before: Some(256_700_000),
+            after: Some(136_400_000),
+            includes_webviews: true,
+        };
+        assert_eq!(
+            serde_json::to_value(rt.measurement()).unwrap(),
+            serde_json::json!({
+                "status": "ready", "before": 256_700_000, "after": 136_400_000,
+                "includesWebviews": true
+            })
+        );
+    }
 }

@@ -206,7 +206,7 @@ describe('SettingsWindow', { timeout: 30_000 }, () => {
     await renderLoaded({ ...zhSettings, theme });
 
     await waitFor(() => expect(windowMocks.setTheme).toHaveBeenLastCalledWith(expectedTheme));
-    expect(windowMocks.setBackgroundColor).toHaveBeenLastCalledWith(theme === 'dark' ? '#1b2120' : '#ffffff');
+    expect(windowMocks.setBackgroundColor).toHaveBeenLastCalledWith(theme === 'dark' ? '#232527' : '#ffffff');
   });
 
   it('leaves the native title bar in automatic mode when following the system theme', async () => {
